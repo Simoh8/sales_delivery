@@ -134,7 +134,7 @@ def submit_proof_of_delivery(delivery_job, delivery_attempt=None,
 @jwt_required
 def update_delivery_stop(stop, stop_status, actual_arrival=None,
                          departure_time=None, lat=None, lng=None, notes=None):
-    stop_doc = frappe.get_doc("Delivery Stop", stop)
+    stop_doc = frappe.get_doc("Delivery Job Stop", stop)
     # Authorization: rider must own the related job/batch
     rider = _get_rider()
     if rider and stop_doc.delivery_job:

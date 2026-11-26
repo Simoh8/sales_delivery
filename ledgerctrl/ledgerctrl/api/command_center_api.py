@@ -40,7 +40,7 @@ LISTABLE_DOCTYPES = {
     "Delivery Batch Item",
     "Delivery Attempt",
     "Delivery Event",
-    "Delivery Stop",
+    "Delivery Job Stop",
     "Proof of Delivery",
     "Assignment History",
     "Delivery Expense",
@@ -468,7 +468,7 @@ def get_active_delivery_locations():
     stops = []
     if job_names:
         stops = frappe.get_all(
-            "Delivery Stop",
+            "Delivery Job Stop",
             filters={"delivery_job": ["in", job_names]},
             fields=["name", "delivery_job", "stop_sequence", "stop_type",
                     "stop_status", "latitude", "longitude", "customer",
@@ -1180,7 +1180,7 @@ def get_delivery_snapshot(delivery_job):
         order_by="timestamp asc",
     )
     stops = frappe.get_all(
-        "Delivery Stop",
+        "Delivery Job Stop",
         filters={"delivery_job": delivery_job},
         fields=["name", "stop_sequence", "stop_type", "stop_status", "customer",
                 "latitude", "longitude", "expected_arrival", "actual_arrival",

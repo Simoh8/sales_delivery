@@ -503,7 +503,7 @@
    "link_fieldname": "delivery_job"
   },
   {
-   "link_doctype": "Delivery Stop",
+   "link_doctype": "Delivery Job Stop",
    "link_fieldname": "delivery_job"
   },
   {
@@ -511,7 +511,7 @@
    "link_fieldname": "delivery_job"
   }
  ],
- "modified": "2024-01-01 00:00:00.000000",
+ "modified": "2026-11-26 13:35:10.000000",
  "modified_by": "Administrator",
  "module": "Ledgerctrl",
  "name": "Delivery Job",

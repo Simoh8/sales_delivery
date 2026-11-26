@@ -4,7 +4,7 @@ from frappe.utils import now_datetime
 from frappe import _
 
 
-class DeliveryStop(Document):
+class DeliveryJobStop(Document):
     def before_save(self):
         self.populate_from_job()
         self.compute_waiting_duration()
@@ -35,7 +35,7 @@ class DeliveryStop(Document):
     @staticmethod
     def next_sequence(batch_name):
         last = frappe.db.get_value(
-            "Delivery Stop",
+            "Delivery Job Stop",
             {"delivery_batch": batch_name},
             "stop_sequence",
             order_by="stop_sequence desc",

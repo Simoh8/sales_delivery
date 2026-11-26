@@ -428,7 +428,7 @@ def operational_efficiency(frm=None, to=None, **filters):
 
     stops = frappe.db.sql(
         """
-        SELECT AVG(waiting_duration) FROM `tabDelivery Stop`
+        SELECT AVG(waiting_duration) FROM `tabDelivery Job Stop`
         WHERE stop_status = 'Completed'
         """,
     )[0][0]

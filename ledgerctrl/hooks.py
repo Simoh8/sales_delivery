@@ -173,7 +173,7 @@ permission_query_conditions = {
     "Delivery Job": "ledgerctrl.ledgerctrl.permissions.delivery_job_query_conditions",
     "Delivery Attempt": "ledgerctrl.ledgerctrl.permissions.delivery_attempt_query_conditions",
     "Proof of Delivery": "ledgerctrl.ledgerctrl.permissions.proof_of_delivery_query_conditions",
-    "Delivery Stop": "ledgerctrl.ledgerctrl.permissions.delivery_stop_query_conditions",
+    "Delivery Job Stop": "ledgerctrl.ledgerctrl.permissions.delivery_job_stop_query_conditions",
     "Delivery Expense": "ledgerctrl.ledgerctrl.permissions.delivery_expense_query_conditions",
     "Rider Shift": "ledgerctrl.ledgerctrl.permissions.rider_shift_query_conditions",
     "Rider Availability": "ledgerctrl.ledgerctrl.permissions.rider_availability_query_conditions",

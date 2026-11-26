@@ -96,7 +96,7 @@ def proof_of_delivery_query_conditions(user):
     return _job_children_condition(user, "Proof of Delivery", "delivery_job")
 
 
-def delivery_stop_query_conditions(user):
+def delivery_job_stop_query_conditions(user):
     if _is_manager(user):
         return ""
     if not _is_rider(user):
@@ -113,8 +113,8 @@ def delivery_stop_query_conditions(user):
         else []
     )
     conds = [
-        _in_condition("Delivery Stop", "delivery_job", jobs),
-        _in_condition("Delivery Stop", "delivery_batch", batches),
+        _in_condition("Delivery Job Stop", "delivery_job", jobs),
+        _in_condition("Delivery Job Stop", "delivery_batch", batches),
     ]
     conds = [c for c in conds if c != "1=0"]
     return " OR ".join(conds) if conds else "1=0"
