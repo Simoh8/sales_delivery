@@ -221,29 +221,96 @@ def get_my_deliveries(status=None, limit=50, start=0):
     """Assigned delivery jobs for the logged-in rider (paginated)."""
     rider = _require_rider()
     employee = frappe.db.get_value("Rider Profile", rider, "employee")
-    # Match jobs assigned via Rider Profile or directly via driver Employee
-    filters = [
-        {"rider_profile": rider},
-        {"driver": employee} if employee else {"rider_profile": rider},
-    ]
-    if status:
-        for f in filters:
-            f["status"] = status
+    # A job belongs to the rider if it's assigned via the Rider Profile OR
+    # directly via the driver Employee. A list of filter dicts would be
+    # ANDed, so this must use or_filters.
+    or_filters = {"rider_profile": rider}
+    if employee:
+        or_filters["driver"] = employee
     jobs = frappe.get_all(
         "Delivery Job",
-        filters=filters,
+        filters={"status": status} if status else None,
+        or_filters=or_filters,
         fields=[
             "name", "customer", "customer_name", "customer_address",
             "status", "priority", "scheduled_date", "scheduled_time",
             "latitude", "longitude", "delivery_batch", "delivery_zone",
             "number_of_attempts", "grand_total", "payment_status",
-            "completed_at", "creation",
+            "completed_at", "creation", "delivery_note", "customer_contact",
+            "estimated_distance",  # km (DocType label "Estimated Distance (km)")
         ],
         order_by="scheduled_date asc, creation desc",
         limit_start=int(start),
-        limit_page_length=min(int(limit), 100),
+        limit=min(int(limit), 100),
     )
+    _add_job_details(jobs)
     return {"success_key": 1, "data": jobs}
+
+
+def _add_job_details(jobs):
+    """Attach items, address_display and customer_phone to each job dict."""
+    if not jobs:
+        return
+    items_by_job = {}
+    for row in frappe.get_all(
+        "Delivery Job Item",
+        filters={"parent": ["in", [j.name for j in jobs]], "parenttype": "Delivery Job"},
+        fields=["parent", "item_code", "item_name", "qty", "uom", "rate", "amount"],
+        order_by="idx asc",
+    ):
+        items_by_job.setdefault(row.pop("parent"), []).append(row)
+
+    for job in jobs:
+        job["items"] = items_by_job.get(job.name, [])
+        job["address_display"] = _address_text(job.customer_address)
+        job["customer_phone"] = _customer_phone(job)
+        job.pop("customer_contact", None)
+
+
+def _address_text(address_name):
+    if not address_name or not frappe.db.exists("Address", address_name):
+        return ""
+    from frappe.contacts.doctype.address.address import get_address_display
+
+    # Riders have no read permission on Address. Passing a dict renders it
+    # without a permission check; the caller has already confirmed the job
+    # (and so this address) belongs to the rider.
+    html = get_address_display(frappe.get_cached_doc("Address", address_name).as_dict()) or ""
+    lines = [
+        frappe.utils.strip_html(line).strip()
+        for line in html.replace("<br/>", "<br>").replace("<br />", "<br>").split("<br>")
+    ]
+    return ", ".join(line for line in lines if line)
+
+
+def _contact_phone(contact_name):
+    if not contact_name or not frappe.db.exists("Contact", contact_name):
+        return ""
+    mobile, phone = frappe.db.get_value("Contact", contact_name, ["mobile_no", "phone"])
+    return mobile or phone or ""
+
+
+def _customer_phone(job):
+    """Phone for the job: customer_contact, then the customer's primary
+    contact, then the delivery address. Empty string if none."""
+    # customer_contact is a Data field: it may hold a Contact name or a number.
+    contact = (job.get("customer_contact") or "").strip()
+    if contact:
+        return _contact_phone(contact) or contact
+
+    if job.customer:
+        primary = frappe.db.get_value("Customer", job.customer, "customer_primary_contact")
+        if not primary:
+            from frappe.contacts.doctype.contact.contact import get_default_contact
+
+            primary = get_default_contact("Customer", job.customer)
+        phone = _contact_phone(primary)
+        if phone:
+            return phone
+
+    if job.customer_address:
+        return frappe.db.get_value("Address", job.customer_address, "phone") or ""
+    return ""
 
 
 @frappe.whitelist()
