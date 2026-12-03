@@ -11,7 +11,7 @@ const TITLES = {
   '/analytics': 'Analytics',
   '/deliveries': 'Delivery Jobs',
   '/dispatch': 'Dispatch Board',
-  '/batches': 'Delivery Batches',
+  '/batches': 'Delivery Runs',
   '/trips': 'Delivery Trips',
   '/attempts': 'Delivery Attempts',
   '/exceptions': 'Delivery Exceptions',

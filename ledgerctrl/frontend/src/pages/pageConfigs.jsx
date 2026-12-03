@@ -32,7 +32,7 @@ export const PAGE_CONFIGS = {
     onRow: 'delivery',
   },
   batches: {
-    title: 'Delivery Batches',
+    title: 'Delivery Runs',
     doctype: 'Delivery Batch',
     fields: 'name,batch_id,batch_date,assigned_rider,assigned_employee,assigned_vehicle,batch_status,total_jobs,completed_jobs,pending_jobs,failed_jobs,delivery_zone,company,branch,dispatch_time,completion_time',
     orderBy: 'batch_date desc, creation desc',

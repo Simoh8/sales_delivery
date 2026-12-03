@@ -3,3 +3,27 @@
 Known issues we've chosen not to fix yet.
 
 - **`avg_stops_per_trip` reports the wrong value.** `ledgerctrl/ledgerctrl/api/analytics_api.py:451` returns `avg_stops_per_trip`, but the value comes from `AVG(waiting_duration)` over completed Delivery Job Stops (query at lines 429–433). So the Command Center's Analytics "Stops/trip" tile (`frontend/src/pages/Analytics.jsx:139`) shows average waiting minutes, not stops per trip. The query also ignores the report's date range.
+
+## Frozen-area leaks on kept pages (later feature: remove frozen widgets)
+
+These pages are still in the Command Center menu (see `SCOPE.md`) but show widgets, filters or fields from frozen areas: zones, SLAs, costs and revenue, fuel, maintenance, inspections, earnings, and Delivery Job Stops. Paths are relative to `ledgerctrl/frontend/src/`.
+
+- **Command Center:** "In maintenance" KPI (`pages/CommandCenter.jsx:97`); Delivery Zone overlay on the map (`pages/CommandCenter.jsx:65-69`, `:116`).
+- **Analytics:**
+  - Delivery tab cost KPIs: Avg delivery cost, Delivery revenue, Delivery expenses (`pages/Analytics.jsx:78-80`).
+  - Delivery tab SLA: SLA compliance chart (`:116`), "SLA breaches" (`:137`).
+  - "Stops/trip" (`:139`, see the bug above).
+  - The whole fleet tab: fuel trends, fuel consumption and expenses, maintenance, cost/km, cost/delivery (`:201-214`).
+- **Live Map:** draws active Delivery Zones (`pages/LiveMapPage.jsx:35-36`, `:55`).
+- **Dispatch Board:** zone filter and zone label on job cards (`pages/Dispatch.jsx:18`, `:32-33`, `:62`, `:99`).
+- **Delivery Jobs list:** Zone filter, SLA column, Total column (`pages/pageConfigs.jsx:18`, `:28`, `:30`).
+- **Delivery Exceptions list:** Zone column (`pages/pageConfigs.jsx:103`).
+- **Delivery snapshot:** SLA badge and Zone (`components/snapshots/DeliverySnapshot.jsx:58`, `:64`); Charge, Cost, Revenue (`:104-106`); Stops section, built from the frozen Delivery Job Stop (`:210-220`).
+- **Rider snapshot:** Earnings tab and its data load (`components/snapshots/RiderSnapshot.jsx:64`, `:132`, `:144`); "no zone" text in the job list (`:212`).
+- **Vehicles page:** Fuel column (`pages/Fleet.jsx:70`).
+- **Vehicle snapshot:** fuel cost, fuel efficiency, maintenance cost, cost/delivery KPIs (`components/snapshots/VehicleSnapshot.jsx:60-64`); fuel type (`:75`); latest inspection panel (`:115-122`).
+- **Reports pages** (`pages/Reports.jsx`):
+  - Delivery Reports: Delivery SLA Report (`:11`), Delivery Expense Report (`:14`), Delivery Profitability Report (`:15`), Delivery Zone Performance Report (`:16`).
+  - Fleet Reports: Fuel Consumption Report (`:25`), Vehicle Maintenance Report (`:26`), Vehicle Operating Cost Report (`:27`).
+
+**All 15 ledgerctrl reports currently fail**, frozen or not, with "Must specify a Query to run". Each one is a `Query Report` with an empty `query`. Their JS filter definitions also have `fieldname` and `label` swapped.

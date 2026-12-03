@@ -1,18 +1,23 @@
 import { NavLink } from 'react-router-dom'
 import {
-  LayoutDashboard, BarChart3, Package, KanbanSquare, Layers, Route, TriangleAlert,
-  Bike, Clock, TrendingUp, Wallet, Truck, Link2, ClipboardCheck, Fuel, Wrench,
-  MapPin, Map, Hexagon, Receipt, Coins, PiggyBank, FileText, UserCheck, Settings,
+  LayoutDashboard, BarChart3, Package, KanbanSquare, Layers, TriangleAlert,
+  Bike, Clock, TrendingUp, Truck, Link2, ClipboardCheck,
+  Map, FileText, UserCheck, Settings,
   PanelLeftClose, PanelLeftOpen, Boxes,
 } from 'lucide-react'
 import { useState } from 'react'
 
+// Retail MVP navigation (see SCOPE.md). Out-of-scope pages are hidden from
+// the menu only. Their routes still exist in App.jsx: /trips, /earnings,
+// /inspections, /fuel, /maintenance, /zones, /hubs, /expenses, /costs,
+// /profitability, /slas, and /configuration (a duplicate of /settings).
 const NAV = [
   {
     label: 'OVERVIEW',
     items: [
       { to: '/', label: 'Command Center', icon: LayoutDashboard, end: true },
       { to: '/analytics', label: 'Analytics', icon: BarChart3 },
+      { to: '/map', label: 'Live Map', icon: Map },
     ],
   },
   {
@@ -20,8 +25,7 @@ const NAV = [
     items: [
       { to: '/deliveries', label: 'Delivery Jobs', icon: Package },
       { to: '/dispatch', label: 'Dispatch Board', icon: KanbanSquare },
-      { to: '/batches', label: 'Delivery Batches', icon: Layers },
-      { to: '/trips', label: 'Delivery Trips', icon: Route },
+      { to: '/batches', label: 'Delivery Runs', icon: Layers },
       { to: '/attempts', label: 'Delivery Attempts', icon: ClipboardCheck },
       { to: '/exceptions', label: 'Delivery Exceptions', icon: TriangleAlert },
     ],
@@ -32,7 +36,6 @@ const NAV = [
       { to: '/riders', label: 'Riders', icon: Bike },
       { to: '/shifts', label: 'Rider Shifts', icon: Clock },
       { to: '/rider-performance', label: 'Rider Performance', icon: TrendingUp },
-      { to: '/earnings', label: 'Rider Earnings', icon: Wallet },
     ],
   },
   {
@@ -40,25 +43,6 @@ const NAV = [
     items: [
       { to: '/vehicles', label: 'Vehicles', icon: Truck },
       { to: '/fleet-assignments', label: 'Fleet Assignments', icon: Link2 },
-      { to: '/inspections', label: 'Vehicle Inspections', icon: ClipboardCheck },
-      { to: '/fuel', label: 'Fuel Management', icon: Fuel },
-      { to: '/maintenance', label: 'Maintenance', icon: Wrench },
-    ],
-  },
-  {
-    label: 'LOCATIONS',
-    items: [
-      { to: '/map', label: 'Live Map', icon: Map },
-      { to: '/zones', label: 'Delivery Zones', icon: Hexagon },
-      { to: '/hubs', label: 'Delivery Hubs', icon: MapPin },
-    ],
-  },
-  {
-    label: 'FINANCIALS',
-    items: [
-      { to: '/expenses', label: 'Delivery Expenses', icon: Receipt },
-      { to: '/costs', label: 'Delivery Costs', icon: Coins },
-      { to: '/profitability', label: 'Delivery Profitability', icon: PiggyBank },
     ],
   },
   {
@@ -73,8 +57,6 @@ const NAV = [
     label: 'SETTINGS',
     items: [
       { to: '/settings', label: 'Delivery Settings', icon: Settings },
-      { to: '/slas', label: 'Delivery SLAs', icon: Clock },
-      { to: '/configuration', label: 'Delivery Configuration', icon: Settings },
     ],
   },
 ]
