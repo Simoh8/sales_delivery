@@ -31,6 +31,7 @@ export const services = {
   setRiderAvailability: (rider, status, notes) =>
     callApi(M.setRiderAvailability, { rider, status, notes }),
   mapDefaults: () => callApi(M.mapDefaults),
+  allowWithoutCode: (delivery_job, reason) => callApi(M.allowWithoutCode, { delivery_job, reason }),
 
   // analytics
   deliveryAnalytics: (frm, to, filters = {}) =>

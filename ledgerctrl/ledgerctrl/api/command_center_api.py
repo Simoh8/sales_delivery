@@ -16,6 +16,7 @@ from ledgerctrl.ledgerctrl.api.decorators import jwt_required, role_required
 from ledgerctrl.ledgerctrl.api import analytics_api
 from ledgerctrl.ledgerctrl import lifecycle as lc
 from ledgerctrl.ledgerctrl.doctype.rider_availability import rider_availability as ra
+from ledgerctrl.ledgerctrl.doctype.delivery_otp import delivery_otp as otp_lib
 
 MANAGER_ROLES = (
     "System Manager",
@@ -1275,6 +1276,28 @@ def get_delivery_snapshot(delivery_job):
         "events": [_s(e) for e in events],
         "stops": [_s(s) for s in stops],
         "expenses": [_s(e) for e in expenses],
+        "delivery_code": _delivery_code_state(job),
+    }
+
+
+def _delivery_code_state(job):
+    """Delivery-code status for the snapshot (never the code itself)."""
+    job_doc = frappe._dict(name=job.name, status=job.status, arrived_at=job.arrived_at)
+    override = otp_lib.active_override(job_doc)
+    last = frappe.get_all(
+        "Delivery OTP",
+        filters={"delivery_job": job.name, "channel": ["!=", otp_lib.OVERRIDE]},
+        fields=["status", "channel", "sent_to", "sent_at", "expires_at", "attempts"],
+        order_by="creation desc", limit=1,
+    )
+    return {
+        "require_otp": otp_lib.otp_required(),
+        "otp_required": otp_lib.job_otp_required(job_doc),
+        "can_override": job.status == lc.ARRIVED and not override,
+        "override": {"by": override.override_by, "reason": override.override_reason} if override else None,
+        "last_code": {k: (str(v) if v and hasattr(v, "isoformat") else v) for k, v in last[0].items()}
+        if last else None,
+        "sends": frappe.db.count("Delivery OTP", {"delivery_job": job.name, "channel": ["!=", otp_lib.OVERRIDE]}),
     }
 
 
@@ -1418,6 +1441,27 @@ def set_rider_availability(rider, status, notes=None):
     frappe.db.commit()
     rows = _rider_rows(only=rider)
     return {"success_key": 1, "ok": True, "rider": rows[0] if rows else None}
+
+
+@frappe.whitelist()
+@jwt_required
+@role_required(*MANAGER_ROLES)
+def allow_completion_without_otp(delivery_job, reason=None):
+    """Let the rider complete this Arrived job without the customer's code
+    (no phone, SMS down, ...). Dispatchers, supervisors and managers only;
+    a reason is required. Applies to the current arrival only and is
+    recorded on the Proof of Delivery."""
+    _manager_guard()
+    if not set(frappe.get_roles()) & set(AVAILABILITY_EDITOR_ROLES):
+        frappe.local.response.http_status_code = 403
+        frappe.throw(_("Only dispatchers and delivery managers can allow this"), frappe.PermissionError)
+    if not frappe.db.exists("Delivery Job", delivery_job):
+        frappe.throw(_("Delivery Job {0} not found").format(delivery_job), frappe.DoesNotExistError)
+    job = frappe.get_doc("Delivery Job", delivery_job)
+    rec = otp_lib.grant_override(job, reason)
+    frappe.db.commit()
+    return {"success_key": 1, "ok": True, "delivery_job": delivery_job,
+            "override_by": rec.override_by, "override_reason": rec.override_reason}
 
 
 def _staff_transition(delivery_job, new_status, reason=None, notes=None):

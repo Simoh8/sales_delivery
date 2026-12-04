@@ -55,7 +55,7 @@
    "fieldname": "event_type",
    "fieldtype": "Select",
    "label": "Event Type",
-   "options": "Status Change\nAssignment\nReassignment\nArrival\nDeparture\nDelivery Attempt\nDelivery Success\nDelivery Failed\nDelay\nException\nOTP Verification\nCustom",
+   "options": "Status Change\nAssignment\nReassignment\nArrival\nDeparture\nDelivery Attempt\nDelivery Success\nDelivery Failed\nDelay\nException\nOTP Verification\nOTP Sent\nOTP Override\nCustom",
    "reqd": 1
   },
   {
@@ -148,18 +148,18 @@
    "options": "Mobile App\nAPI\nManual\nSystem"
   },
   {
+   "description": "Idempotency key sent by the rider app; the same ID is applied only once.",
    "fieldname": "client_event_id",
    "fieldtype": "Data",
    "label": "Client Event ID",
-   "unique": 1,
    "no_copy": 1,
-   "description": "Idempotency key sent by the rider app; the same ID is applied only once."
+   "unique": 1
   },
   {
+   "description": "Time on the rider's device when the action happened (server time is in Timestamp).",
    "fieldname": "device_time",
    "fieldtype": "Datetime",
-   "label": "Device Time",
-   "description": "Time on the rider's device when the action happened (server time is in Timestamp)."
+   "label": "Device Time"
   },
   {
    "default": "0",
@@ -186,7 +186,7 @@
    "link_fieldname": "delivery_job"
   }
  ],
- "modified": "2026-12-04 10:04:23.000000",
+ "modified": "2026-12-04 17:03:55.021122",
  "modified_by": "Administrator",
  "module": "Ledgerctrl",
  "name": "Delivery Event",

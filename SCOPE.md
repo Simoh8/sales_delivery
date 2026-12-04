@@ -174,9 +174,16 @@ The patch `ledgerctrl.patches.retail_lifecycle_statuses` converts existing data:
 
 Delivery execution **never closes, cancels or changes a submitted Delivery Note**. Delivery state lives on the Delivery Job and its child records.
 
-**Implemented in Feature D:**
-- `generate_otp` only sets the OTP before the Delivery Note is submitted.
-- The Delivery Note `before_save` OTP hook is gone.
-- `close_delivery_note_with_otp` only verifies the OTP for the caller's own job and records a Delivery Event.
-- Proof of delivery reads the OTP but never writes to the Delivery Note.
+**Implemented (Features D and J part 1):**
+- Delivery Notes get no delivery code. The submit hook is gone, and the legacy `custom_otp_*` fields are hidden, read-only and cleared.
+- `close_delivery_note_with_otp` is retired (409 `deprecated`).
 - A test checks that the Delivery Note's status, docstatus and modified are unchanged after delivery.
+
+### Customer delivery code (implemented, Feature J part 1)
+
+- When the rider has **Arrived**, `rider_api.request_delivery_otp` texts the customer a 6-digit code: valid 10 minutes, resend after 60 seconds, at most 5 sends per job.
+- The code is stored only as an HMAC (Delivery OTP, one record per send). It is never returned and never written to SMS Log, Error Log, Delivery Event or Proof of Delivery.
+- `delivery_ops_api.submit_proof_of_delivery` checks it: 5 wrong tries lock the code. Delivery Settings > **Require customer delivery code** (`require_otp`) decides whether a code is needed.
+- A dispatcher can allow one arrival to complete without a code ("Allow without code" in the delivery snapshot, with a reason). The Proof of Delivery records the method (`OTP` / `Dispatcher override` / `Not required`), the dispatcher and the reason.
+- In developer mode without SMS, the code goes to the bench console and the Delivery Job form (dispatcher roles), never to a log.
+- Full API: [docs/rider_api_contract.md](docs/rider_api_contract.md), sections 9–11.

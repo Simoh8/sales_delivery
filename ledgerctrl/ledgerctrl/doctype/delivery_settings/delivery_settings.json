@@ -30,9 +30,10 @@
   },
   {
    "default": "1",
+   "description": "The rider must enter the 6-digit code the customer receives by SMS before completing a delivery. A dispatcher can allow completion without it for one arrival.",
    "fieldname": "require_otp",
    "fieldtype": "Check",
-   "label": "Require OTP Verification"
+   "label": "Require customer delivery code"
   },
   {
    "default": "1",
@@ -122,7 +123,7 @@
   }
  ],
  "issingle": 1,
- "modified": "2026-12-04 16:57:32.342512",
+ "modified": "2026-12-04 17:03:55.021122",
  "modified_by": "Administrator",
  "module": "Ledgerctrl",
  "name": "Delivery Settings",

@@ -7,6 +7,7 @@ from frappe.utils import now_datetime, nowdate, get_datetime
 from ledgerctrl.ledgerctrl.api.decorators import jwt_required
 from ledgerctrl.ledgerctrl import lifecycle as lc
 from ledgerctrl.ledgerctrl.doctype.rider_availability import rider_availability as ra
+from ledgerctrl.ledgerctrl.doctype.delivery_otp import delivery_otp as otp_lib
 
 ACTIVE_JOB_STATUSES = lc.ACTIVE_STATUSES
 
@@ -22,9 +23,11 @@ def rider_endpoint(fn):
     """Turn errors into the standard rider-app error bodies (docs/rider_api_contract.md).
 
     403 forbidden, 404 not_found, 409 on_delivery / invalid_transition /
-    event_id_conflict, 422 validation_error. Anything else is left to Frappe (500).
+    event_id_conflict, 422 validation_error, plus the delivery-code errors
+    (otp_*, sms_*, no_customer_phone). Anything else is left to Frappe (500).
     Writes made before the error are rolled back to a savepoint, because a
-    returned error body is otherwise committed like a success.
+    returned error body is otherwise committed like a success; the one
+    exception is a counted wrong code (keep_changes).
     """
     signature = inspect.signature(fn)
 
@@ -42,10 +45,11 @@ def rider_endpoint(fn):
             body = _error_body(e, params)
             if body is None:
                 raise
-            try:
-                frappe.db.rollback(save_point=savepoint)
-            except Exception:
-                pass  # the endpoint committed; nothing left to undo
+            if not getattr(e, "keep_changes", False):
+                try:
+                    frappe.db.rollback(save_point=savepoint)
+                except Exception:
+                    pass  # the endpoint committed; nothing left to undo
             status, error, message, extra = body
             return _error(status, error, message, **extra)
     return wrapper
@@ -53,6 +57,8 @@ def rider_endpoint(fn):
 
 def _error_body(e, params):
     """(http status, error, message, extra fields) for a known error, else None."""
+    if isinstance(e, otp_lib.DeliveryOtpError):
+        return e.http_status_code, e.error, str(e), dict(e.extra)
     if isinstance(e, frappe.PermissionError):
         return 403, "forbidden", str(e) or _("Not permitted"), {}
     if isinstance(e, frappe.DoesNotExistError):
@@ -304,8 +310,42 @@ def get_lifecycle_meta():
             "requirements": dict(lc.ACTION_REQUIREMENTS),
             "failure_reasons": list(lc.FAILURE_REASONS),
             "timestamps": list(lc.API_TIMESTAMPS),
+            # How an Arrived job is completed (submit_proof_of_delivery).
+            "completion": {
+                "from": [lc.ARRIVED],
+                "outcomes": list(lc.DELIVERED_STATUSES),
+                "otp_required": otp_lib.otp_required(),
+                "otp_length": otp_lib.OTP_LENGTH,
+                "otp_ttl_seconds": otp_lib.OTP_TTL_SECONDS,
+                "resend_cooldown_seconds": otp_lib.RESEND_COOLDOWN_SECONDS,
+                "max_sends": otp_lib.MAX_SENDS,
+                "max_attempts": otp_lib.MAX_ATTEMPTS,
+                "requires": {"recipient_name": "required"},
+            },
         },
     }
+
+
+@frappe.whitelist()
+@jwt_required
+@rider_endpoint
+def request_delivery_otp(delivery_job=None, client_event_id=None):
+    """Send the customer a 6-digit delivery code by SMS (Arrived jobs only).
+
+    The code is valid for 10 minutes, can be resent after 60 seconds, and at
+    most 5 times per job. It is never returned or stored in clear. Idempotent
+    per client_event_id. See docs/rider_api_contract.md.
+    """
+    missing = [n for n, v in (("delivery_job", delivery_job), ("client_event_id", client_event_id)) if not v]
+    if missing:
+        frappe.throw(_("Missing required parameter(s): {0}").format(", ".join(missing)))
+    rider = _require_rider()
+    if not frappe.db.exists("Delivery Job", delivery_job):
+        frappe.throw(_("Delivery Job {0} not found").format(delivery_job), frappe.DoesNotExistError)
+    job = frappe.get_doc("Delivery Job", delivery_job)
+    if not lc.rider_owns_job(job, rider):
+        frappe.throw(_("Not authorized for this delivery"), frappe.PermissionError)
+    return {"success_key": 1, **otp_lib.request_code(job, client_event_id)}
 
 
 @frappe.whitelist()
@@ -438,6 +478,12 @@ def get_my_deliveries(status=None, limit=50, start=0):
         for api in lc.API_TIMESTAMPS:
             job[api] = str(job[api]) if job.get(api) else None
         job["allowed_actions"] = lc.rider_actions_for(job.status)
+        # False when codes are off, or a dispatcher allowed completion without one.
+        job["otp_required"] = (
+            otp_lib.job_otp_required(frappe._dict(name=job.name, status=job.status,
+                                                   arrived_at=job.get("arrived_at")))
+            if job.status == lc.ARRIVED else otp_lib.otp_required()
+        )
     return {"success_key": 1, "ok": True, "data": jobs}
 
 

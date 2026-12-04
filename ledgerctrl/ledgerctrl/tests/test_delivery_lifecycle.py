@@ -57,6 +57,8 @@ class TestDeliveryLifecycle(IntegrationTestCase):
         )
         # Riders hold several test jobs at once; the one-active-job rule has its own test.
         frappe.db.set_single_value("Delivery Settings", "allow_multiple_active_deliveries", 1)
+        # Delivery codes have their own tests (test_delivery_otp).
+        frappe.db.set_single_value("Delivery Settings", "require_otp", 0)
 
         cls.user_a, cls.emp_a, cls.rider_a = cls._make_rider("a")
         cls.user_b, cls.emp_b, cls.rider_b = cls._make_rider("b")
@@ -479,7 +481,9 @@ class TestDeliveryLifecycle(IntegrationTestCase):
         dn.insert(ignore_permissions=True)
         dn.submit()
         before = frappe.db.get_value("Delivery Note", dn.name, ["status", "docstatus", "modified"], as_dict=True)
-        otp = frappe.db.get_value("Delivery Note", dn.name, "custom_otp_code")
+        if frappe.get_meta("Delivery Note").get_field("custom_otp_code"):
+            self.assertFalse(frappe.db.get_value("Delivery Note", dn.name, "custom_otp_code"),
+                             "Delivery Notes no longer get a delivery code")
 
         job = self._new_job(delivery_note=dn.name)
         for step in PATHS[lc.ARRIVED]:
@@ -487,10 +491,11 @@ class TestDeliveryLifecycle(IntegrationTestCase):
                            rider_profile=self.rider_a if step == lc.ASSIGNED else None)
 
         frappe.set_user(self.user_a)
-        verified = close_dn_with_otp(dn.name, otp)
-        self.assertTrue(verified["verified"])
-        result = submit_proof_of_delivery(job.name, recipient_name="Receiver", otp=otp,
-                                          idempotency_key=f"pod-{self.tag}")
+        retired = close_dn_with_otp(dn.name, "123456")
+        self.assertEqual((retired["ok"], retired["error"]), (False, "deprecated"))
+        frappe.local.response.http_status_code = 200
+        result = submit_proof_of_delivery(job.name, client_event_id=f"pod-{self.tag}",
+                                          recipient_name="Receiver")
         self.assertEqual(result["job_status"], lc.DELIVERED)
         frappe.set_user("Administrator")
 
@@ -500,17 +505,20 @@ class TestDeliveryLifecycle(IntegrationTestCase):
         self.assertEqual(job.status, lc.DELIVERED)
         self.assertIsNotNone(job.completed_at)
         pod = frappe.get_doc("Proof of Delivery", result["pod"])
-        self.assertEqual(pod.otp_verification_status, "Verified")
+        self.assertEqual((pod.verification_method, pod.outcome), ("Not required", lc.DELIVERED))
         self.assertTrue(pod.delivery_attempt)
 
     def test_partially_delivered_outcome(self):
         job = self._job_at(lc.ARRIVED)
         frappe.set_user(self.user_a)
-        result = submit_proof_of_delivery(job.name, recipient_name="Receiver",
-                                          outcome=lc.PARTIALLY_DELIVERED)
+        result = submit_proof_of_delivery(job.name, client_event_id=f"pd-{self.tag}",
+                                          recipient_name="Receiver", outcome=lc.PARTIALLY_DELIVERED)
         self.assertEqual(result["job_status"], lc.PARTIALLY_DELIVERED)
+        other = self._job_at(lc.ARRIVED)
+        frappe.set_user(self.user_a)
         with self.assertRaises(frappe.ValidationError):
-            submit_proof_of_delivery(job.name, outcome="Completed")
+            submit_proof_of_delivery(other.name, client_event_id=f"pd2-{self.tag}",
+                                     recipient_name="Receiver", outcome="Completed")
 
     # --- patch and source rule -------------------------------------------
 

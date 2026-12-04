@@ -9,13 +9,15 @@ def after_install():
 
 
 def create_delivery_note_otp_fields():
-    """OTP fields on Delivery Note used by the delivery confirmation flow."""
+    """Legacy OTP fields on Delivery Note. No longer used: delivery codes
+    live on the Delivery Job (Delivery OTP). Kept, hidden and read-only,
+    until they're removed (BACKLOG)."""
     fields = [
-        ("custom_otp_code", "OTP Code", "Data", "transporter", 0),
-        ("custom_user_otp", "Customer OTP", "Data", "custom_otp_code", 0),
-        ("custom_otp_verified", "OTP Verified", "Check", "custom_user_otp", 0),
+        ("custom_otp_code", "OTP Code (unused)", "Data", "transporter"),
+        ("custom_user_otp", "Customer OTP (unused)", "Data", "custom_otp_code"),
+        ("custom_otp_verified", "OTP Verified (unused)", "Check", "custom_user_otp"),
     ]
-    for fieldname, label, fieldtype, insert_after, hidden in fields:
+    for fieldname, label, fieldtype, insert_after in fields:
         if frappe.db.exists("Custom Field", {"dt": "Delivery Note", "fieldname": fieldname}):
             continue
         frappe.get_doc(
@@ -26,9 +28,23 @@ def create_delivery_note_otp_fields():
                 "label": label,
                 "fieldtype": fieldtype,
                 "insert_after": insert_after,
-                "hidden": hidden,
+                "hidden": 1,
+                "read_only": 1,
             }
         ).insert(ignore_permissions=True)
+    hide_delivery_note_otp_fields()
+
+
+def hide_delivery_note_otp_fields():
+    """Hide the legacy Delivery Note OTP fields and make them read-only."""
+    for name in frappe.get_all(
+        "Custom Field",
+        filters={"dt": "Delivery Note",
+                 "fieldname": ["in", ["custom_otp_code", "custom_user_otp", "custom_otp_verified"]]},
+        pluck="name",
+    ):
+        frappe.db.set_value("Custom Field", name, {"hidden": 1, "read_only": 1}, update_modified=False)
+    frappe.clear_cache(doctype="Delivery Note")
 
 
 def create_vehicle_type_field():

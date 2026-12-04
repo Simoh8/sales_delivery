@@ -1,0 +1,183 @@
+{
+ "actions": [],
+ "autoname": "hash",
+ "creation": "2026-12-04 17:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "delivery_job",
+  "status",
+  "channel",
+  "column_break_main",
+  "sent_to",
+  "sent_at",
+  "expires_at",
+  "section_break_check",
+  "attempts",
+  "verified_at",
+  "proof_of_delivery",
+  "column_break_check",
+  "requested_by",
+  "client_event_id",
+  "job_arrived_at",
+  "section_break_override",
+  "override_by",
+  "override_reason",
+  "code_hash"
+ ],
+ "fields": [
+  {
+   "fieldname": "delivery_job",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Delivery Job",
+   "options": "Delivery Job",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Status",
+   "options": "Active\nVerified\nSuperseded\nExpired\nLocked\nOverride",
+   "read_only": 1
+  },
+  {
+   "fieldname": "channel",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Channel",
+   "options": "SMS\nDeveloper console\nOverride",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_main",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "sent_to",
+   "fieldtype": "Data",
+   "label": "Sent To (masked)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sent_at",
+   "fieldtype": "Datetime",
+   "label": "Sent At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "expires_at",
+   "fieldtype": "Datetime",
+   "label": "Expires At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_break_check",
+   "fieldtype": "Section Break",
+   "label": "Verification"
+  },
+  {
+   "default": "0",
+   "fieldname": "attempts",
+   "fieldtype": "Int",
+   "label": "Wrong Attempts",
+   "read_only": 1
+  },
+  {
+   "fieldname": "verified_at",
+   "fieldtype": "Datetime",
+   "label": "Verified At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "proof_of_delivery",
+   "fieldtype": "Link",
+   "label": "Proof of Delivery",
+   "options": "Proof of Delivery",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_check",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "requested_by",
+   "fieldtype": "Link",
+   "label": "Requested By",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "client_event_id",
+   "fieldtype": "Data",
+   "label": "Client Event ID",
+   "read_only": 1,
+   "unique": 1
+  },
+  {
+   "description": "When the rider arrived for this attempt; an override only applies to that arrival.",
+   "fieldname": "job_arrived_at",
+   "fieldtype": "Datetime",
+   "label": "Job Arrived At",
+   "read_only": 1
+  },
+  {
+   "depends_on": "eval:doc.status=='Override'",
+   "fieldname": "section_break_override",
+   "fieldtype": "Section Break",
+   "label": "Dispatcher Override"
+  },
+  {
+   "fieldname": "override_by",
+   "fieldtype": "Link",
+   "label": "Override By",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "override_reason",
+   "fieldtype": "Small Text",
+   "label": "Override Reason",
+   "read_only": 1
+  },
+  {
+   "description": "HMAC-SHA256 of the code. The code itself is never stored.",
+   "fieldname": "code_hash",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Code Hash",
+   "read_only": 1
+  }
+ ],
+ "in_create": 1,
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-04 17:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Ledgerctrl",
+ "name": "Delivery OTP",
+ "naming_rule": "Random",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "read": 1,
+   "report": 1,
+   "role": "System Manager"
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "Delivery Manager"
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "delivery_job",
+ "track_changes": 0
+}

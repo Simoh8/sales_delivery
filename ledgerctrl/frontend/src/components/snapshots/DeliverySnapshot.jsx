@@ -19,9 +19,13 @@ export default function DeliverySnapshot({ open, jobName, onClose }) {
   const [route, setRoute] = useState(null)
   const [showRoute, setShowRoute] = useState(false)
   const [reassignOpen, setReassignOpen] = useState(false)
+  const [overrideOpen, setOverrideOpen] = useState(false)
+  const [reloadKey, setReloadKey] = useState(0)
 
   const canManage = hasRole('Delivery Manager', 'Delivery Dispatcher', 'Delivery Supervisor', 'System Manager', 'Fleet Manager')
   const isTerminal = TERMINAL_JOB_STATUSES.includes(snap?.job?.status) || snap?.job?.status === 'Failed'
+  // Server also checks: dispatcher, supervisor or manager roles only.
+  const canOverride = hasRole('Delivery Manager', 'Delivery Dispatcher', 'Delivery Supervisor', 'System Manager')
 
   useEffect(() => {
     if (!open || !jobName) return
@@ -31,6 +35,12 @@ export default function DeliverySnapshot({ open, jobName, onClose }) {
       .catch(e => setError(e))
       .finally(() => setLoading(false))
   }, [open, jobName])
+
+  // Quiet refresh after an action (keeps the panel on screen).
+  useEffect(() => {
+    if (!open || !jobName || !reloadKey) return
+    services.deliverySnapshot(jobName).then(setSnap).catch(() => {})
+  }, [reloadKey, open, jobName])
 
   const loadRoute = () => {
     if (route) { setShowRoute(s => !s); return }
@@ -69,6 +79,11 @@ export default function DeliverySnapshot({ open, jobName, onClose }) {
                 <button onClick={loadRoute} className="flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
                   <RouteIcon size={12} /> {showRoute ? 'Hide route' : 'View route'}
                 </button>
+                {canOverride && snap?.delivery_code?.can_override && (
+                  <button onClick={() => setOverrideOpen(true)} className="rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-medium text-amber-800 hover:bg-amber-100">
+                    Allow without code
+                  </button>
+                )}
                 {canManage && !isTerminal && (
                   <button onClick={() => setReassignOpen(true)} className="rounded-md bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-slate-700">Reassign</button>
                 )}
@@ -88,6 +103,7 @@ export default function DeliverySnapshot({ open, jobName, onClose }) {
               {j.cancelled_at && <span>Cancelled: {fmtDateTime(j.cancelled_at)}</span>}
               {(j.delay_minutes || 0) > 0 && <span className="font-medium text-rose-600">{j.delay_minutes}m delayed</span>}
             </div>
+            <DeliveryCodeLine code={snap.delivery_code} status={j.status} />
           </div>
 
           <div className="max-h-[65vh] overflow-y-auto p-5">
@@ -236,6 +252,10 @@ export default function DeliverySnapshot({ open, jobName, onClose }) {
       {reassignOpen && jobName && (
         <ReassignDialog jobName={jobName} onClose={() => setReassignOpen(false)} />
       )}
+      {overrideOpen && (
+        <OverrideDialog jobName={jobName} onClose={() => setOverrideOpen(false)}
+          onDone={() => { setOverrideOpen(false); setReloadKey(k => k + 1) }} />
+      )}
     </Modal>
   )
 }
@@ -309,6 +329,65 @@ function ReassignDialog({ jobName, onClose }) {
           <button onClick={onClose} className="rounded-md border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600">Cancel</button>
           <button onClick={doAssign} disabled={!selected || busy} className="rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-40">
             {busy ? 'Assigning…' : 'Assign'}
+          </button>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
+// Delivery-code status (never the code itself).
+function DeliveryCodeLine({ code, status }) {
+  if (!code || (status !== 'Arrived' && !code.last_code && !code.override)) return null
+  const last = code.last_code
+  return (
+    <div className="mt-2 rounded-md bg-slate-50 px-3 py-1.5 text-[11px] text-slate-600">
+      <span className="font-medium text-slate-700">Delivery code: </span>
+      {code.override ? (
+        <span className="text-amber-700">completion without a code allowed by {code.override.by}: {code.override.reason}</span>
+      ) : last ? (
+        <span>
+          sent to {last.sent_to} {fmtDateTime(last.sent_at)} · {last.status}
+          {last.attempts > 0 && ` · ${last.attempts} wrong attempt(s)`}
+          {` · ${code.sends} of 5 sends`}
+        </span>
+      ) : (
+        <span>{code.otp_required ? 'not sent yet (required)' : 'not required'}</span>
+      )}
+    </div>
+  )
+}
+
+function OverrideDialog({ jobName, onClose, onDone }) {
+  const [reason, setReason] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState(null)
+  const submit = async () => {
+    setBusy(true); setMsg(null)
+    try {
+      await services.allowWithoutCode(jobName, reason.trim())
+      onDone()
+    } catch (e) {
+      setMsg(e.message)
+    } finally { setBusy(false) }
+  }
+  return (
+    <Modal open onClose={onClose} title={`Allow ${jobName} without a code`} width="max-w-md">
+      <div className="space-y-3 p-5">
+        <p className="text-xs text-slate-600">
+          The rider can complete this delivery without the customer's code, for this arrival only.
+          Your name and the reason are recorded on the proof of delivery.
+        </p>
+        <textarea
+          value={reason} onChange={e => setReason(e.target.value)} rows={3}
+          placeholder="Reason (e.g. customer has no phone, SMS not arriving)"
+          className="w-full rounded-md border border-slate-200 px-2 py-1.5 text-sm"
+        />
+        {msg && <div className="rounded-md bg-rose-50 px-3 py-2 text-xs text-rose-700">{msg}</div>}
+        <div className="flex justify-end gap-2">
+          <button onClick={onClose} className="rounded-md border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600">Cancel</button>
+          <button onClick={submit} disabled={!reason.trim() || busy} className="rounded-md bg-amber-600 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-40">
+            {busy ? 'Saving…' : 'Allow without code'}
           </button>
         </div>
       </div>
