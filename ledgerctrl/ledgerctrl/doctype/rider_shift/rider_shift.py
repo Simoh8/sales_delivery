@@ -84,7 +84,7 @@ class RiderShift(Document):
                 fields=["name", "status", "actual_duration", "actual_distance", "completed_at"],
             ) or []
 
-        completed = [j for j in jobs if j.status == "Completed"]
+        completed = [j for j in jobs if j.status in ("Delivered", "Partially Delivered")]
         failed = [j for j in jobs if j.status == "Failed"]
 
         active_hours = 0.0

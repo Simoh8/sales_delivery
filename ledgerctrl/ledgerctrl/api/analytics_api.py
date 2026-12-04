@@ -2,9 +2,12 @@ import frappe
 from frappe import _
 from frappe.utils import nowdate, getdate, add_days
 from ledgerctrl.ledgerctrl.api.decorators import jwt_required, role_required
+from ledgerctrl.ledgerctrl import lifecycle as lc
 
-ACTIVE_STATUSES = ["Pending", "Dispatched", "Accepted", "En Route", "Arrived", "In Progress"]
-TERMINAL_STATUSES = ["Completed", "Failed", "Cancelled"]
+# Open work: waiting for dispatch or held by a rider.
+ACTIVE_STATUSES = [lc.PENDING_DISPATCH, *lc.ACTIVE_STATUSES]
+TERMINAL_STATUSES = lc.TERMINAL_STATUSES
+DELIVERED_SQL = "('Delivered','Partially Delivered')"
 
 
 def _filters(frm=None, to=None, **kw):
@@ -79,11 +82,11 @@ def executive_kpis(frm=None, to=None, **filters):
     for j in jobs:
         by_status[j.status] = by_status.get(j.status, 0) + 1
 
-    completed = by_status.get("Completed", 0)
+    completed = sum(by_status.get(s, 0) for s in lc.DELIVERED_STATUSES)
     failed = by_status.get("Failed", 0)
     cancelled = by_status.get("Cancelled", 0)
-    pending = sum(by_status.get(s, 0) for s in ["Pending", "Dispatched"])
-    in_transit = sum(by_status.get(s, 0) for s in ["Accepted", "En Route", "Arrived", "In Progress"])
+    pending = sum(by_status.get(s, 0) for s in [lc.PENDING_DISPATCH, lc.ASSIGNED])
+    in_transit = sum(by_status.get(s, 0) for s in [lc.ACCEPTED, *lc.ON_ROAD_STATUSES])
 
     # Eligible = total minus cancelled
     eligible = total - cancelled
@@ -93,7 +96,7 @@ def executive_kpis(frm=None, to=None, **filters):
     with_attempts = [j for j in jobs if (j.number_of_attempts or 0) > 0]
     first_attempt_ok = [
         j for j in with_attempts
-        if j.status == "Completed" and (j.number_of_attempts or 0) <= 1
+        if j.status in lc.DELIVERED_STATUSES and (j.number_of_attempts or 0) <= 1
     ]
     first_attempt_rate = (
         round(len(first_attempt_ok) / len(with_attempts) * 100, 2) if with_attempts else 0
@@ -101,7 +104,7 @@ def executive_kpis(frm=None, to=None, **filters):
 
     # On-time: completed within SLA
     sla_applicable = [j for j in jobs if j.sla_status and j.sla_status != "No SLA"]
-    on_time = [j for j in sla_applicable if j.status == "Completed" and j.sla_status == "Met"]
+    on_time = [j for j in sla_applicable if j.status in lc.DELIVERED_STATUSES and j.sla_status == "Met"]
     # fallback: use sla_status Met directly
     on_time = [j for j in jobs if j.sla_status == "Met"]
     on_time_rate = (
@@ -110,7 +113,7 @@ def executive_kpis(frm=None, to=None, **filters):
         else 0
     )
 
-    completed_jobs = [j for j in jobs if j.status == "Completed" and j.actual_duration]
+    completed_jobs = [j for j in jobs if j.status in lc.DELIVERED_STATUSES and j.actual_duration]
     avg_duration = (
         round(sum(j.actual_duration for j in completed_jobs) / len(completed_jobs), 1)
         if completed_jobs
@@ -199,15 +202,15 @@ def rider_performance(frm=None, to=None, rider_name=None, group_by="rider", **fi
         r["assigned"] += 1
         if j.accepted_at:
             r["accepted"] += 1
-        if j.status == "Completed":
+        if j.status in lc.DELIVERED_STATUSES:
             r["completed"] += 1
         if j.status == "Failed":
             r["failed"] += 1
         if (j.number_of_attempts or 0) > 0:
             r["attempted"] += 1
-            if j.status == "Completed" and j.number_of_attempts <= 1:
+            if j.status in lc.DELIVERED_STATUSES and j.number_of_attempts <= 1:
                 r["first_attempt_ok"] += 1
-        if j.status == "Completed" and j.actual_duration:
+        if j.status in lc.DELIVERED_STATUSES and j.actual_duration:
             r["duration_total"] += j.actual_duration
             r["duration_count"] += 1
         r["distance_total"] += float(j.actual_distance or j.estimated_distance or 0)
@@ -322,14 +325,14 @@ def fleet_performance(frm=None, to=None, vehicle_type=None, **filters):
     )
     maint_by_vehicle = {r.vehicle: r for r in maint}
 
-    total_deliveries = len([j for j in jobs if j.status == "Completed"])
+    total_deliveries = len([j for j in jobs if j.status in lc.DELIVERED_STATUSES])
     total_distance = sum(float(j.actual_distance or 0) for j in jobs)
     total_fuel_cost = sum(float(r.cost or 0) for r in fuel)
     total_fuel_qty = sum(float(r.qty or 0) for r in fuel)
     maint_cost = sum(float(r.cost or 0) for r in maint)
 
     active_vehicles = len(
-        set(j.vehicle for j in jobs if j.vehicle and j.status in ACTIVE_STATUSES + ["Completed"])
+        set(j.vehicle for j in jobs if j.vehicle and j.status in ACTIVE_STATUSES + lc.DELIVERED_STATUSES)
     )
 
     return {
@@ -362,7 +365,7 @@ def fleet_performance(frm=None, to=None, vehicle_type=None, **filters):
                 "vehicle": v.name,
                 "vehicle_type": v.vehicle_type,
                 "license_plate": v.license_plate,
-                "deliveries": sum(1 for j in jobs if j.vehicle == v.name and j.status == "Completed"),
+                "deliveries": sum(1 for j in jobs if j.vehicle == v.name and j.status in lc.DELIVERED_STATUSES),
                 "distance_km": round(sum(float(j.actual_distance or 0) for j in jobs if j.vehicle == v.name), 2),
                 "fuel_cost": float(fuel_by_vehicle.get(v.name, {}).get("cost") or 0)
                 if isinstance(fuel_by_vehicle.get(v.name), dict) else 0,
@@ -474,7 +477,7 @@ def geographic_analytics(frm=None, to=None, **filters):
                 "duration_total": 0, "duration_count": 0}
         )
         zc["total"] += 1
-        if j.status == "Completed":
+        if j.status in lc.DELIVERED_STATUSES:
             zc["completed"] += 1
             if j.actual_duration:
                 zc["duration_total"] += j.actual_duration
@@ -528,7 +531,7 @@ def geographic_analytics(frm=None, to=None, **filters):
         """
         SELECT ROUND(latitude,2) lat, ROUND(longitude,2) lng, COUNT(*) cnt
         FROM `tabDelivery Job`
-        WHERE status = 'Completed' AND latitude IS NOT NULL AND longitude IS NOT NULL
+        WHERE status IN ('Delivered','Partially Delivered') AND latitude IS NOT NULL AND longitude IS NOT NULL
           AND scheduled_date BETWEEN %s AND %s
         GROUP BY lat, lng
         ORDER BY cnt DESC
@@ -558,7 +561,7 @@ def delivery_trends(frm=None, to=None, group_by="day", **filters):
         f"""
         SELECT DATE_FORMAT(scheduled_date, '{date_fmt}') period,
                COUNT(*) total,
-               SUM(status='Completed') completed,
+               SUM(status IN ('Delivered','Partially Delivered')) completed,
                SUM(status='Failed') failed,
                SUM(status='Cancelled') cancelled,
                SUM(COALESCE(actual_delivery_cost,0)) cost,

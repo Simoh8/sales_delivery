@@ -14,6 +14,7 @@ from frappe.utils import nowdate, getdate, add_days, now_datetime, get_datetime
 
 from ledgerctrl.ledgerctrl.api.decorators import jwt_required, role_required
 from ledgerctrl.ledgerctrl.api import analytics_api
+from ledgerctrl.ledgerctrl import lifecycle as lc
 
 MANAGER_ROLES = (
     "System Manager",
@@ -26,10 +27,9 @@ MANAGER_ROLES = (
     "Sales Manager",
 )
 
-ACTIVE_JOB_STATUSES = [
-    "Pending", "Dispatched", "Accepted", "En Route", "Arrived", "In Progress",
-]
-TERMINAL_JOB_STATUSES = ["Completed", "Failed", "Cancelled"]
+# Open work on the board: waiting for dispatch or held by a rider.
+ACTIVE_JOB_STATUSES = [lc.PENDING_DISPATCH, *lc.ACTIVE_STATUSES]
+TERMINAL_JOB_STATUSES = lc.TERMINAL_STATUSES
 
 STALE_MINUTES = 10
 
@@ -222,12 +222,12 @@ def get_command_center_summary(frm=None, to=None, company=None, branch=None):
     status_counts = _job_counts_by_status(job_filters)
 
     active_jobs = sum(status_counts.get(s, 0) for s in ACTIVE_JOB_STATUSES)
-    completed = status_counts.get("Completed", 0)
+    completed = sum(status_counts.get(s, 0) for s in lc.DELIVERED_STATUSES)
     failed = status_counts.get("Failed", 0)
     delayed = frappe.db.count(
         "Delivery Job",
         dict(job_filters, **{
-            "status": ["in", ACTIVE_JOB_STATUSES + ["Completed"]],
+            "status": ["in", ACTIVE_JOB_STATUSES + lc.DELIVERED_STATUSES],
             "sla_status": "Breached",
         }),
     ) + frappe.db.count(
@@ -272,7 +272,7 @@ def get_command_center_summary(frm=None, to=None, company=None, branch=None):
         p_filters["branch"] = branch
     p_counts = _job_counts_by_status(p_filters)
     p_active = sum(p_counts.get(s, 0) for s in ACTIVE_JOB_STATUSES)
-    p_completed = p_counts.get("Completed", 0)
+    p_completed = sum(p_counts.get(s, 0) for s in lc.DELIVERED_STATUSES)
     p_failed = p_counts.get("Failed", 0)
 
     def delta(cur, prev):
@@ -360,7 +360,7 @@ def get_live_rider_locations():
         ts = gps.get("timestamp") or a.get("last_updated")
 
         display_status, stale = _rider_live_status(a, gps)
-        if job and job.status in ("En Route", "Arrived", "In Progress"):
+        if job and job.status in lc.ON_ROAD_STATUSES:
             display_status = "Delayed" if (job.delay_minutes or 0) > 0 or job.sla_status == "Breached" else "On Delivery"
         elif job:
             display_status = "Busy"
@@ -610,7 +610,7 @@ def get_dispatch_board_data():
     unassigned = frappe.get_all(
         "Delivery Job",
         filters={
-            "status": ["in", ["Pending", "Dispatched"]],
+            "status": lc.PENDING_DISPATCH,
             "rider_profile": ["is", "not set"],
             "driver": ["is", "not set"],
         },
@@ -683,7 +683,7 @@ def get_rider_snapshot(rider):
         order_by="scheduled_date asc",
     )
     current_job = jobs[0] if jobs else None
-    if current_job and current_job.status in ("En Route", "Arrived", "In Progress"):
+    if current_job and current_job.status in lc.ON_ROAD_STATUSES:
         display_status = "Delayed" if (current_job.delay_minutes or 0) > 0 or current_job.sla_status == "Breached" else "On Delivery"
     elif current_job:
         display_status = "Busy"
@@ -729,7 +729,7 @@ def get_rider_snapshot(rider):
     )
     today_stats = {
         "total": len(today_jobs),
-        "completed": sum(1 for j in today_jobs if j.status == "Completed"),
+        "completed": sum(1 for j in today_jobs if j.status in lc.DELIVERED_STATUSES),
         "failed": sum(1 for j in today_jobs if j.status == "Failed"),
         "pending": sum(1 for j in today_jobs if j.status in ACTIVE_JOB_STATUSES),
     }
@@ -804,7 +804,7 @@ def get_rider_earnings(rider, frm=None, to=None):
         fields=["name", "status", "customer_delivery_charge", "delivery_revenue",
                 "actual_delivery_cost", "grand_total"],
     )
-    completed = [j for j in jobs if j.status == "Completed"]
+    completed = [j for j in jobs if j.status in lc.DELIVERED_STATUSES]
     delivery_charges = sum(float(j.customer_delivery_charge or 0) for j in completed)
     delivery_revenue = sum(
         float(j.delivery_revenue)
@@ -1060,7 +1060,7 @@ def get_vehicle_snapshot(vehicle):
     )[0]
     deliveries = frappe.db.count(
         "Delivery Job",
-        {"vehicle": vehicle, "status": "Completed",
+        {"vehicle": vehicle, "status": ["in", lc.DELIVERED_STATUSES],
          "scheduled_date": ["between", [frm, to]]},
     )
     distance = frappe.db.sql(
@@ -1269,10 +1269,11 @@ def _validate_assignment(delivery_job, rider, vehicle=None):
     )
     if not job:
         frappe.throw(_("Delivery Job not found"), frappe.DoesNotExistError)
-    if job.status in TERMINAL_JOB_STATUSES:
-        frappe.throw(_("Cannot assign a {0} delivery").format(job.status))
-    if job.rider_profile or job.driver:
-        frappe.throw(_("Delivery is already assigned"))
+    if job.status != lc.PENDING_DISPATCH:
+        frappe.throw(
+            _("Only {0} deliveries can be assigned (this one is {1})").format(lc.PENDING_DISPATCH, job.status),
+            lc.InvalidTransitionError,
+        )
 
     rp = frappe.db.get_value(
         "Rider Profile", rider,
@@ -1289,18 +1290,7 @@ def _validate_assignment(delivery_job, rider, vehicle=None):
     if avail in ("Offline", "Unavailable", "On Break"):
         frappe.throw(_("Rider availability is {0}").format(avail or "unknown"))
 
-    active_jobs = frappe.db.count(
-        "Delivery Job",
-        {"rider_profile": rider, "status": ["in", ACTIVE_JOB_STATUSES]},
-    )
-    allow_multiple = frappe.db.get_single_value(
-        "Delivery Settings", "allow_multiple_active_deliveries"
-    )
-    if active_jobs and not allow_multiple:
-        frappe.throw(
-            _("Rider already has {0} active deliveries").format(active_jobs)
-        )
-
+    # One-active-job rule for standalone jobs is enforced in DeliveryJob.transition.
     vehicle = vehicle or rp.default_vehicle
     if vehicle:
         assignment = frappe.db.get_value(
@@ -1326,103 +1316,57 @@ def _validate_assignment(delivery_job, rider, vehicle=None):
 @jwt_required
 @role_required(*MANAGER_ROLES)
 def assign_delivery(delivery_job, rider, vehicle=None):
-    """Assign a delivery job to a rider (validated server-side)."""
+    """Assign a Pending Dispatch job to a rider (Pending Dispatch -> Assigned)."""
     _manager_guard()
+    actor = lc.require_staff_actor_role()
     job, rp, vehicle = _validate_assignment(delivery_job, rider, vehicle)
-
-    updates = {
-        "rider_profile": rider,
-        "driver": rp.employee,
-        "assigned_employee": rp.employee,
-    }
-    if vehicle:
-        updates["vehicle"] = vehicle
-    if job.status == "Pending":
-        updates["status"] = "Dispatched"
-        updates["dispatched_at"] = now_datetime()
-
-    frappe.db.set_value("Delivery Job", delivery_job, updates)
-
-    # Assignment History
-    ah = frappe.get_doc(
-        {
-            "doctype": "Assignment History",
-            "delivery_job": delivery_job,
-            "driver": rp.employee,
-            "driver_name": rp.rider_name,
-            "vehicle": vehicle,
-            "assigned_by": frappe.session.user,
-            "assigned_at": now_datetime(),
-            "assigned_via": "Manual",
-            "assignment_status": "Assigned",
-        }
-    )
-    ah.insert(ignore_permissions=True)
-
-    frappe.get_doc(
-        {
-            "doctype": "Delivery Event",
-            "delivery_job": delivery_job,
-            "event_type": "Assignment",
-            "timestamp": now_datetime(),
-            "new_status": updates.get("status"),
-            "notes": f"Assigned to {rider} by {frappe.session.user}",
-            "created_via": "Manual",
-        }
-    ).insert(ignore_permissions=True)
-
+    doc = frappe.get_doc("Delivery Job", delivery_job)
+    result = doc.transition(lc.ASSIGNED, actor_role=actor, rider_profile=rider, vehicle=vehicle)
     frappe.db.commit()
     return {"success_key": 1, "delivery_job": delivery_job, "rider": rider,
-            "vehicle": vehicle, "status": updates.get("status", job.status)}
+            "vehicle": doc.vehicle, "status": doc.status, "event_id": result.event}
+
+
+def _staff_transition(delivery_job, new_status, reason=None, notes=None):
+    _manager_guard()
+    actor = lc.require_staff_actor_role()
+    doc = frappe.get_doc("Delivery Job", delivery_job)
+    result = doc.transition(new_status, actor_role=actor, reason=reason, notes=notes)
+    frappe.db.commit()
+    return {"success_key": 1, "ok": True, "delivery_job": delivery_job,
+            "job": lc.job_summary(doc), "event_id": result.event}
 
 
 @frappe.whitelist()
 @jwt_required
 @role_required(*MANAGER_ROLES)
 def unassign_delivery(delivery_job, reason=None):
-    _manager_guard()
-    job = frappe.db.get_value(
-        "Delivery Job", delivery_job,
-        ["name", "status", "rider_profile", "driver"],
-        as_dict=True,
-    )
-    if not job:
-        frappe.throw(_("Delivery Job not found"), frappe.DoesNotExistError)
-    if job.status in TERMINAL_JOB_STATUSES:
-        frappe.throw(_("Cannot unassign a {0} delivery").format(job.status))
+    """Take an Assigned or Accepted job back to Pending Dispatch."""
+    return _staff_transition(delivery_job, lc.PENDING_DISPATCH, reason=reason or "Unassigned by dispatcher")
 
-    frappe.db.set_value(
-        "Delivery Job", delivery_job,
-        {"rider_profile": None, "driver": None, "assigned_employee": None,
-         "vehicle": None, "status": "Pending"},
-    )
-    # Mark latest open assignment history as unassigned
-    latest = frappe.db.get_value(
-        "Assignment History",
-        {"delivery_job": delivery_job, "assignment_status": ["in", ["Assigned", "Accepted"]]},
-        "name", order_by="assigned_at desc",
-    )
-    if latest:
-        frappe.db.set_value(
-            "Assignment History", latest,
-            {"assignment_status": "Unassigned", "unassigned_at": now_datetime(),
-             "reason_for_change": reason or "Unassigned by dispatcher"},
-        )
-    frappe.get_doc(
-        {
-            "doctype": "Delivery Event",
-            "delivery_job": delivery_job,
-            "event_type": "Reassignment",
-            "timestamp": now_datetime(),
-            "old_status": job.status,
-            "new_status": "Pending",
-            "reason": reason or "Unassigned",
-            "notes": f"Unassigned by {frappe.session.user}",
-            "created_via": "Manual",
-        }
-    ).insert(ignore_permissions=True)
-    frappe.db.commit()
-    return {"success_key": 1, "delivery_job": delivery_job}
+
+@frappe.whitelist()
+@jwt_required
+@role_required(*MANAGER_ROLES)
+def cancel_delivery(delivery_job, reason):
+    """Cancel a job before it leaves the store (reason required)."""
+    return _staff_transition(delivery_job, lc.CANCELLED, reason=reason)
+
+
+@frappe.whitelist()
+@jwt_required
+@role_required(*MANAGER_ROLES)
+def redispatch_delivery(delivery_job, reason=None):
+    """Failed -> Pending Dispatch, for another attempt."""
+    return _staff_transition(delivery_job, lc.PENDING_DISPATCH, reason=reason or "Re-attempt")
+
+
+@frappe.whitelist()
+@jwt_required
+@role_required(*MANAGER_ROLES)
+def mark_returned(delivery_job, notes=None):
+    """Failed -> Returned: the goods are back at the store."""
+    return _staff_transition(delivery_job, lc.RETURNED, notes=notes)
 
 
 # ---------------------------------------------------------------------------

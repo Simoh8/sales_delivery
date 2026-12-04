@@ -90,35 +90,48 @@ CUSTOMER_DEFS = [
 # actor = ("R", rider_idx) for riders or ("D", driver_idx) for drivers.
 JOB_PLAN = [
     # completed jobs across the last week - mix of riders and drivers
-    (0, 6, "Completed", "Normal", "Standard", 6, ("R", 0)),
-    (1, 6, "Completed", "High", "Express", 6, ("D", 0)),
-    (2, 5, "Completed", "Normal", "Standard", 5, ("R", 1)),
-    (3, 5, "Completed", "Urgent", "Same Day", 5, ("D", 1)),
-    (4, 4, "Completed", "Normal", "Standard", 4, ("R", 2)),
-    (5, 4, "Completed", "High", "Express", 4, ("D", 2)),
-    (0, 3, "Completed", "Normal", "Standard", 3, ("R", 3)),
-    (1, 3, "Completed", "Normal", "Same Day", 3, ("D", 0)),
-    (2, 2, "Completed", "High", "Standard", 2, ("R", 4)),
-    (3, 2, "Completed", "Normal", "Standard", 2, ("D", 1)),
-    (4, 1, "Completed", "Normal", "Express", 1, ("R", 0)),
-    (5, 1, "Completed", "High", "Standard", 1, ("D", 2)),
-    (0, 0, "Completed", "Normal", "Standard", 0, ("R", 1)),
-    (1, 0, "Completed", "Normal", "Standard", 0, ("D", 0)),
+    (0, 6, "Delivered", "Normal", "Standard", 6, ("R", 0)),
+    (1, 6, "Delivered", "High", "Express", 6, ("D", 0)),
+    (2, 5, "Delivered", "Normal", "Standard", 5, ("R", 1)),
+    (3, 5, "Delivered", "Urgent", "Same Day", 5, ("D", 1)),
+    (4, 4, "Delivered", "Normal", "Standard", 4, ("R", 2)),
+    (5, 4, "Delivered", "High", "Express", 4, ("D", 2)),
+    (0, 3, "Delivered", "Normal", "Standard", 3, ("R", 3)),
+    (1, 3, "Delivered", "Normal", "Same Day", 3, ("D", 0)),
+    (2, 2, "Delivered", "High", "Standard", 2, ("R", 4)),
+    (3, 2, "Delivered", "Normal", "Standard", 2, ("D", 1)),
+    (4, 1, "Delivered", "Normal", "Express", 1, ("R", 0)),
+    (5, 1, "Delivered", "High", "Standard", 1, ("D", 2)),
+    (0, 0, "Delivered", "Normal", "Standard", 0, ("R", 1)),
+    (1, 0, "Delivered", "Normal", "Standard", 0, ("D", 0)),
     # failed / cancelled
     (2, 1, "Failed", "Normal", "Standard", 1, ("R", 2)),
     (4, 2, "Failed", "Normal", "Standard", 2, ("D", 1)),
     (3, 1, "Cancelled", "Normal", "Standard", 1, ("D", 2)),
     (5, 3, "Cancelled", "Low", "Scheduled", 3, ("R", 3)),
     # active jobs today
-    (0, 0, "Pending", "Normal", "Standard", 0, ("R", 0)),
-    (1, 0, "Pending", "High", "Express", 0, ("D", 0)),
-    (2, 0, "Pending", "Normal", "Same Day", 0, ("R", 4)),
-    (3, 0, "Dispatched", "Normal", "Standard", 0, ("D", 1)),
+    (0, 0, "Pending Dispatch", "Normal", "Standard", 0, ("R", 0)),
+    (1, 0, "Pending Dispatch", "High", "Express", 0, ("D", 0)),
+    (2, 0, "Pending Dispatch", "Normal", "Same Day", 0, ("R", 4)),
+    (3, 0, "Assigned", "Normal", "Standard", 0, ("D", 1)),
     (4, 0, "Accepted", "Normal", "Standard", 0, ("R", 2)),
-    (5, 0, "En Route", "High", "Express", 0, ("D", 2)),
+    (5, 0, "Out for Delivery", "High", "Express", 0, ("D", 2)),
     (0, 0, "Arrived", "Normal", "Standard", 0, ("R", 1)),
-    (1, 0, "In Progress", "Normal", "Standard", 0, ("D", 0)),
+    (1, 0, "Arrived", "Normal", "Standard", 0, ("D", 0)),
 ]
+
+# Status path for each planned final status (retail lifecycle).
+FLOW = {
+    "Pending Dispatch": [],
+    "Assigned": ["Assigned"],
+    "Accepted": ["Assigned", "Accepted"],
+    "Out for Delivery": ["Assigned", "Accepted", "Out for Delivery"],
+    "Arrived": ["Assigned", "Accepted", "Out for Delivery", "Arrived"],
+    "Failed": ["Assigned", "Accepted", "Out for Delivery", "Arrived", "Failed"],
+    "Cancelled": ["Assigned", "Cancelled"],
+    "Delivered": ["Assigned", "Accepted", "Out for Delivery", "Arrived", "Delivered"],
+}
+DEMO_REASONS = {"Failed": "Customer unavailable", "Cancelled": "Customer cancelled the order"}
 
 ITEMS = ["SKU001", "SKU003", "SKU005", "SKU007", "SKU009"]
 
@@ -571,7 +584,6 @@ def make_job(actor, customer, zone, company, sla_name, plan):
             "delivery_zone": zone_doc.name if zone_doc else None,
             "delivery_sla": sla_name,
             "company": company,
-            "status": "Pending",
             "priority": priority,
             "estimated_distance": round(random.uniform(4, 25), 1),
             "estimated_duration": random.randint(30, 120),
@@ -608,36 +620,32 @@ def backdate_job(job, days_ago, status):
     scheduled window so reports look realistic."""
     sched = get_datetime(f"{job.scheduled_date} {job.scheduled_time or '09:00:00'}")
     seq = {
-        "Dispatched": sched,
+        "Assigned": sched,
         "Accepted": sched + timedelta(minutes=random.randint(5, 20)),
-        "En Route": sched + timedelta(minutes=random.randint(20, 60)),
+        "Out for Delivery": sched + timedelta(minutes=random.randint(20, 60)),
         "Arrived": sched + timedelta(minutes=random.randint(60, 150)),
-        "In Progress": sched + timedelta(minutes=random.randint(150, 200)),
-        "Completed": sched + timedelta(minutes=random.randint(200, 300)),
+        "Delivered": sched + timedelta(minutes=random.randint(200, 300)),
         "Failed": sched + timedelta(minutes=random.randint(150, 260)),
         "Cancelled": sched + timedelta(minutes=random.randint(10, 90)),
     }
     fields = {}
-    order = ["Dispatched", "Accepted", "En Route", "Arrived", "In Progress", "Completed", "Failed", "Cancelled"]
-    idx = order.index(status) if status in order else 0
-    for step in order[: idx + 1]:
+    for step in FLOW.get(status, []):
         f = {
-            "Dispatched": "dispatched_at",
+            "Assigned": "dispatched_at",
             "Accepted": "accepted_at",
-            "En Route": "en_route_at",
+            "Out for Delivery": "en_route_at",
             "Arrived": "arrived_at",
-            "In Progress": "started_delivery_at",
-            "Completed": "completed_at",
-            "Failed": "completed_at",
+            "Delivered": "completed_at",
+            "Failed": "failed_at",
             "Cancelled": "cancelled_at",
         }[step]
         fields[f] = seq[step]
-    if "started_delivery_at" in fields:
-        fields["actual_pickup_time"] = fields["started_delivery_at"]
-    if status in ("Completed", "Failed"):
+    if "en_route_at" in fields:
+        fields["actual_pickup_time"] = fields["en_route_at"]
+    if status == "Delivered":
         fields["actual_delivery_time"] = fields.get("completed_at")
-        if "completed_at" in fields and "started_delivery_at" in fields:
-            fields["actual_duration"] = int((fields["completed_at"] - fields["started_delivery_at"]).total_seconds() / 60)
+        if "completed_at" in fields and "en_route_at" in fields:
+            fields["actual_duration"] = int((fields["completed_at"] - fields["en_route_at"]).total_seconds() / 60)
     fields["cod_collected"] = job.cod_expected if job.payment_status == "Paid" else (job.cod_expected * 0.5 if job.payment_status == "Partial" else 0)
     job.db_set(fields, update_modified=False)
 
@@ -693,9 +701,9 @@ def create_assignment_history(job, actor, days_ago):
             "assigned_via": "Auto-Assignment",
             "assignment_status": (
                 "Completed"
-                if job.status == "Completed"
+                if job.status == "Delivered"
                 else "Accepted"
-                if job.status not in ("Pending", "Cancelled")
+                if job.status not in ("Pending Dispatch", "Cancelled")
                 else "Assigned"
             ),
             "accepted_at": assigned + timedelta(minutes=random.randint(2, 15)),
@@ -706,51 +714,21 @@ def create_assignment_history(job, actor, days_ago):
 
 
 def create_attempts_pod_stops(job, actor):
+    """Attempts are recorded by DeliveryJob.transition; add POD and stops."""
     customer = job.customer
     if job.status == "Failed":
-        reasons = ["Customer Unavailable", "Wrong Address", "Customer Refused"]
-        for n, reason in enumerate(random.sample(reasons, k=random.randint(1, 2)), start=1):
-            att_time = (job.started_delivery_at or now_datetime()) + timedelta(minutes=(n - 1) * 45)
-            att = frappe.get_doc(
-                {
-                    "doctype": "Delivery Attempt",
-                    "delivery_job": job.name,
-                    "attempt_number": n,
-                    "rider": actor["profile"],
-                    "vehicle": actor["vehicle"],
-                    "attempt_date": att_time.date(),
-                    "arrival_time": att_time,
-                    "attempt_status": "Failed",
-                    "failure_reason": reason,
-                    "gps_latitude": job.latitude,
-                    "gps_longitude": job.longitude,
-                    "notes": f"Demo failed attempt {n}",
-                }
-            ).insert(ignore_permissions=True)
         return
 
-    if job.status != "Completed":
+    if job.status != "Delivered":
         # stops for in-flight jobs
         make_stops(job, actor, completed=False)
         return
 
-    # successful attempt + POD
-    att_time = job.started_delivery_at or now_datetime()
-    attempt = frappe.get_doc(
-        {
-            "doctype": "Delivery Attempt",
-            "delivery_job": job.name,
-            "attempt_number": 1,
-            "rider": actor["profile"],
-            "vehicle": actor["vehicle"],
-            "attempt_date": att_time.date(),
-            "arrival_time": job.arrived_at or att_time,
-            "completion_time": job.completed_at or now_datetime(),
-            "attempt_status": "Successful",
-            "gps_latitude": job.latitude,
-            "gps_longitude": job.longitude,
-        }
-    ).insert(ignore_permissions=True)
+    attempt = frappe.db.get_value(
+        "Delivery Attempt",
+        {"delivery_job": job.name, "attempt_status": "Successful"},
+        ["name"], as_dict=True, order_by="creation desc",
+    )
 
     recipient = frappe.db.get_value("Customer", customer, "customer_name") or customer
     pod_time = job.completed_at or now_datetime()
@@ -758,7 +736,7 @@ def create_attempts_pod_stops(job, actor):
         {
             "doctype": "Proof of Delivery",
             "delivery_job": job.name,
-            "delivery_attempt": attempt.name,
+            "delivery_attempt": attempt.name if attempt else None,
             "customer": customer,
             "recipient_name": f"Receiver at {recipient}",
             "recipient_phone": job.customer_contact,
@@ -807,7 +785,7 @@ def make_stops(job, actor, completed):
     base = job.dispatched_at or get_datetime(f"{job.scheduled_date} 08:00:00")
     frappe.get_doc(
         {
-            "doctype": "Delivery Stop",
+            "doctype": "Delivery Job Stop",
             "delivery_job": job.name,
             "delivery_batch": job.delivery_batch,
             "stop_sequence": 1,
@@ -825,7 +803,7 @@ def make_stops(job, actor, completed):
     ).insert(ignore_permissions=True)
     frappe.get_doc(
         {
-            "doctype": "Delivery Stop",
+            "doctype": "Delivery Job Stop",
             "delivery_job": job.name,
             "delivery_batch": job.delivery_batch,
             "stop_sequence": 2,
@@ -844,7 +822,7 @@ def make_stops(job, actor, completed):
 
 
 def create_expenses(job, actor):
-    if job.status not in ("Completed", "Failed"):
+    if job.status not in ("Delivered", "Failed"):
         return
     n = random.randint(1, 3)
     for i in range(n):
@@ -874,8 +852,6 @@ def make_batches(jobs_by_day, riders, company, zones, slas):
             continue
         day = add_days(now_datetime(), -days_ago).date()
         batch_status = "Completed" if days_ago > 0 else "In Progress"
-        if any(j.status in ("Pending",) for j in jobs) and days_ago == 0:
-            batch_status = "In Progress"
         zone = zones[random.choice(list(zones.keys()))]
         rider = riders[days_ago % len(riders)]
         batch = frappe.get_doc(
@@ -891,9 +867,9 @@ def make_batches(jobs_by_day, riders, company, zones, slas):
                 "dispatcher": "Administrator",
                 "batch_status": batch_status,
                 "total_jobs": len(jobs),
-                "completed_jobs": sum(1 for j in jobs if j.status == "Completed"),
-                "pending_jobs": sum(1 for j in jobs if j.status in ("Pending", "Dispatched", "Accepted", "En Route", "Arrived", "In Progress")),
-                "failed_jobs": sum(1 for j in jobs if j.status in ("Failed", "Cancelled")),
+                "completed_jobs": 0,
+                "pending_jobs": len(jobs),
+                "failed_jobs": 0,
                 "dispatch_time": add_to_date(f"{day} 07:30:00", hours=0),
                 "jobs": [{"delivery_job": j.name, "stop_sequence": i + 1} for i, j in enumerate(jobs)],
                 "notes": "Demo delivery batch",
@@ -1034,7 +1010,7 @@ def ensure_vehicle_records(riders, vehicles):
 def ensure_availability_and_tokens(riders, jobs):
     active_by_rider = {}
     for j in jobs:
-        if j.status in ("Pending", "Dispatched", "Accepted", "En Route", "Arrived", "In Progress"):
+        if j.status in ("Out for Delivery", "Arrived"):
             active_by_rider[j.rider_profile] = j.name
     for r in riders:
         current = active_by_rider.get(r["profile"])
@@ -1081,7 +1057,7 @@ def ensure_refresh_token(user):
 
 def extra_events(job, actor):
     """Add a few non-status events for realism on completed jobs."""
-    if job.status != "Completed":
+    if job.status != "Delivered":
         return
     ts = job.completed_at or now_datetime()
     events = [
@@ -1152,27 +1128,22 @@ def run_demo_data(force=False):
     # create batches first so jobs can link to them
     batches = make_batches(jobs_by_day, riders, company, zones, slas)
 
-    # walk each job through its status flow
-    FLOW = {
-        "Pending": [],
-        "Dispatched": ["Dispatched"],
-        "Accepted": ["Dispatched", "Accepted"],
-        "En Route": ["Dispatched", "Accepted", "En Route"],
-        "Arrived": ["Dispatched", "Accepted", "En Route", "Arrived"],
-        "In Progress": ["Dispatched", "Accepted", "En Route", "Arrived", "In Progress"],
-        "Failed": ["Dispatched", "Accepted", "En Route", "Arrived", "In Progress", "Failed"],
-        "Cancelled": ["Dispatched", "Cancelled"],
-        "Completed": ["Dispatched", "Accepted", "En Route", "Arrived", "In Progress", "Completed"],
-    }
-
+    # walk each job through its status flow (DeliveryJob.transition, system actor)
     final_jobs = []
     for job, actor, plan in jobs:
         _cust_idx, days_ago, status, _prio, _dt, _b, _actor = plan
         for step in FLOW[status]:
-            job.update_status(step)
+            job.transition(
+                step,
+                actor_role="System",
+                rider_profile=actor["profile"] if step == "Assigned" else None,
+                vehicle=actor["vehicle"] if step == "Assigned" else None,
+                reason=DEMO_REASONS.get(step),
+                notes="Demo data",
+                _via_pod=step == "Delivered",
+            )
         backdate_job(job, days_ago, status)
         job.reload()
-        create_assignment_history(job, actor, days_ago)
         create_gps_logs(job, actor)
         create_attempts_pod_stops(job, actor)
         create_expenses(job, actor)

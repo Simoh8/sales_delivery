@@ -37,7 +37,7 @@ def update_overdue_delivery_status():
         """
         UPDATE `tabDelivery Job`
         SET sla_status = 'Breached'
-        WHERE status IN ('Dispatched','Accepted','En Route','Arrived','In Progress')
+        WHERE status IN ('Assigned','Accepted','Out for Delivery','Arrived')
           AND delivery_sla IS NOT NULL AND delivery_sla != ''
           AND scheduled_delivery_end IS NOT NULL
           AND scheduled_delivery_end < %s
@@ -55,7 +55,7 @@ def flag_sla_breaches():
 def refresh_active_batches():
     batches = frappe.get_all(
         "Delivery Batch",
-        filters={"batch_status": ["in", ["Dispatched", "In Progress"]]},
+        filters={"batch_status": ["in", ["Assigned", "In Progress"]]},
         pluck="name",
         limit_page_length=200,
     )
@@ -169,7 +169,7 @@ def check_overdue_deliveries():
         """
         SELECT name, rider_profile, scheduled_delivery_end
         FROM `tabDelivery Job`
-        WHERE status IN ('Dispatched','Accepted','En Route','Arrived','In Progress')
+        WHERE status IN ('Assigned','Accepted','Out for Delivery','Arrived')
           AND scheduled_delivery_end IS NOT NULL
           AND scheduled_delivery_end < %s
         """,

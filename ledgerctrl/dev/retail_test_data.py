@@ -6,9 +6,8 @@ Creates the following in the site's default company:
   - office.user@example.com: a Delivery Dispatcher with no Rider Profile
   - Retail Test Customer A / B, each with an Address and a Contact
   - a non-stock Retail Test Item
-  - one submitted Delivery Note and one Dispatched Delivery Job per rider.
-    Rider A's job is assigned via rider_profile + driver (as the Command
-    Center does); rider B's via rider_profile only.
+  - one submitted Delivery Note and one Assigned Delivery Job per rider,
+    assigned through DeliveryJob.transition.
 
 Run it again and it creates nothing new.
 
@@ -23,9 +22,9 @@ from frappe.utils import add_years, nowdate
 
 RIDERS = [
     {"email": "rider.a@example.com", "first": "Rider", "last": "A", "customer": "Retail Test Customer A",
-     "phone": "+254700000001", "via_driver": True},
+     "phone": "+254700000001"},
     {"email": "rider.b@example.com", "first": "Rider", "last": "B", "customer": "Retail Test Customer B",
-     "phone": "+254700000002", "via_driver": False},
+     "phone": "+254700000002"},
 ]
 OFFICE_USER = {"email": "office.user@example.com", "first": "Office", "last": "User"}
 ITEM_CODE = "Retail Test Item"
@@ -56,7 +55,7 @@ def run(password=None):
         customer = _ensure_customer(r["customer"], created)
         address = _ensure_address(customer, r["customer"], r["phone"], created)
         _ensure_contact(customer, r["customer"], r["phone"], created)
-        _ensure_job(rider, employee, customer, address, company, item, r["via_driver"], created)
+        _ensure_job(rider, customer, address, company, item, created)
     _ensure_user(OFFICE_USER["email"], OFFICE_USER["first"], OFFICE_USER["last"],
                  "Delivery Dispatcher", password, created)
 
@@ -197,7 +196,7 @@ def _ensure_item(created):
     return ITEM_CODE
 
 
-def _ensure_job(rider, employee, customer, address, company, item, via_driver, created):
+def _ensure_job(rider, customer, address, company, item, created):
     if frappe.db.exists("Delivery Job", {"rider_profile": rider, "customer": customer}):
         return
 
@@ -220,10 +219,6 @@ def _ensure_job(rider, employee, customer, address, company, item, via_driver, c
         "company": company,
         "delivery_note": dn.name,
         "scheduled_date": nowdate(),
-        "status": "Dispatched",
-        "rider_profile": rider,
-        "driver": employee if via_driver else None,
-        "assigned_employee": employee if via_driver else None,
         "estimated_distance": 3.5,
         "items": [
             {"item_code": d.item_code, "item_name": d.item_name, "qty": d.qty,
@@ -231,8 +226,10 @@ def _ensure_job(rider, employee, customer, address, company, item, via_driver, c
             for d in dn.items
         ],
     }).insert(ignore_permissions=True)
-    how = "rider_profile + driver" if via_driver else "rider_profile only"
-    created.append(f"Delivery Job {job.name} (Dispatched, {how}) for {customer}")
+    # Pending Dispatch -> Assigned through the lifecycle (system actor).
+    job.transition("Assigned", actor_role="System", rider_profile=rider,
+                   notes="Retail test data")
+    created.append(f"Delivery Job {job.name} (Assigned) for {customer}")
 
 
 def _leaf(doctype):

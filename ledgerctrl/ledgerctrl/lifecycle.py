@@ -1,0 +1,245 @@
+"""Retail delivery lifecycle (see SCOPE.md).
+
+The single source of truth for Delivery Job statuses, who may move a job
+between them, and the helpers shared by the API modules. The transition
+itself is DeliveryJob.transition (doctype/delivery_job/delivery_job.py);
+no other code may set Delivery Job.status.
+"""
+
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+import frappe
+from frappe import _
+from frappe.utils import get_system_timezone
+
+# --- statuses -----------------------------------------------------------
+
+PENDING_DISPATCH = "Pending Dispatch"
+ASSIGNED = "Assigned"
+ACCEPTED = "Accepted"
+OUT_FOR_DELIVERY = "Out for Delivery"
+ARRIVED = "Arrived"
+DELIVERED = "Delivered"
+PARTIALLY_DELIVERED = "Partially Delivered"
+FAILED = "Failed"
+RETURNED = "Returned"
+CANCELLED = "Cancelled"
+
+JOB_STATUSES = [
+    PENDING_DISPATCH, ASSIGNED, ACCEPTED, OUT_FOR_DELIVERY, ARRIVED,
+    DELIVERED, PARTIALLY_DELIVERED, FAILED, RETURNED, CANCELLED,
+]
+# A rider holds the job.
+ACTIVE_STATUSES = [ASSIGNED, ACCEPTED, OUT_FOR_DELIVERY, ARRIVED]
+# Goods have left the store (GPS is recorded only in ON_ROAD).
+ON_ROAD_STATUSES = [OUT_FOR_DELIVERY, ARRIVED]
+DELIVERED_STATUSES = [DELIVERED, PARTIALLY_DELIVERED]
+TERMINAL_STATUSES = [DELIVERED, PARTIALLY_DELIVERED, RETURNED, CANCELLED]
+# Not finished: still needs someone to act.
+OPEN_STATUSES = [PENDING_DISPATCH, *ACTIVE_STATUSES, FAILED]
+# The goods have left the store at some point (used for the run roll-up).
+STARTED_STATUSES = [OUT_FOR_DELIVERY, ARRIVED, DELIVERED, PARTIALLY_DELIVERED, FAILED, RETURNED]
+
+# Delivery Run (DocType: Delivery Batch)
+RUN_DRAFT = "Draft"
+RUN_ASSIGNED = "Assigned"
+RUN_IN_PROGRESS = "In Progress"
+RUN_COMPLETED = "Completed"
+RUN_CANCELLED = "Cancelled"
+
+# --- actors -------------------------------------------------------------
+
+RIDER = "Rider"
+DISPATCHER = "Dispatcher"
+MANAGER = "Manager"
+SYSTEM = "System"  # Administrator only: demo data, patches, fixtures
+
+DISPATCHER_ROLES = {"Delivery Dispatcher", "Delivery Supervisor"}
+MANAGER_ROLES = {"Delivery Manager", "System Manager"}
+_STAFF = (DISPATCHER, MANAGER)
+
+# (from, to) -> actor roles allowed. SYSTEM may perform any listed transition.
+TRANSITIONS = {
+    (PENDING_DISPATCH, ASSIGNED): _STAFF,
+    (PENDING_DISPATCH, CANCELLED): _STAFF,
+    (ASSIGNED, ACCEPTED): (RIDER,),
+    (ASSIGNED, PENDING_DISPATCH): (RIDER, *_STAFF),  # rider: reject; staff: unassign
+    (ASSIGNED, CANCELLED): _STAFF,
+    (ACCEPTED, OUT_FOR_DELIVERY): (RIDER,),
+    (ACCEPTED, PENDING_DISPATCH): _STAFF,  # unassign
+    (ACCEPTED, CANCELLED): _STAFF,
+    (OUT_FOR_DELIVERY, ARRIVED): (RIDER,),
+    (OUT_FOR_DELIVERY, FAILED): (RIDER,),
+    (ARRIVED, DELIVERED): (RIDER,),  # proof of delivery only
+    (ARRIVED, PARTIALLY_DELIVERED): (RIDER,),  # proof of delivery only
+    (ARRIVED, FAILED): (RIDER,),
+    (FAILED, RETURNED): (RIDER, *_STAFF),
+    (FAILED, PENDING_DISPATCH): _STAFF,  # re-attempt
+}
+POD_ONLY_STATUSES = set(DELIVERED_STATUSES)
+
+# Rider app actions (rider_api.submit_job_event) -> target status.
+RIDER_ACTIONS = {
+    "accept": ACCEPTED,
+    "reject": PENDING_DISPATCH,
+    "start": OUT_FOR_DELIVERY,
+    "arrive": ARRIVED,
+    "fail": FAILED,
+    "return": RETURNED,
+}
+
+FAILURE_REASONS = [
+    "Customer unavailable",
+    "Customer rejected delivery",
+    "Wrong address",
+    "Damaged goods",
+    "Other",
+]
+
+# Status -> Delivery Job timestamp field (server time).
+TIMESTAMP_FIELDS = {
+    ASSIGNED: "dispatched_at",
+    ACCEPTED: "accepted_at",
+    OUT_FOR_DELIVERY: "en_route_at",
+    ARRIVED: "arrived_at",
+    DELIVERED: "completed_at",
+    PARTIALLY_DELIVERED: "completed_at",
+    FAILED: "failed_at",
+    RETURNED: "returned_at",
+    CANCELLED: "cancelled_at",
+}
+# API name -> Delivery Job field.
+API_TIMESTAMPS = {
+    "assigned_at": "dispatched_at",
+    "accepted_at": "accepted_at",
+    "out_for_delivery_at": "en_route_at",
+    "arrived_at": "arrived_at",
+    "delivered_at": "completed_at",
+    "failed_at": "failed_at",
+    "returned_at": "returned_at",
+    "cancelled_at": "cancelled_at",
+}
+
+
+class InvalidTransitionError(frappe.ValidationError):
+    """The action isn't allowed in the job's current state (HTTP 409)."""
+
+    http_status_code = 409
+
+
+# --- helpers ------------------------------------------------------------
+
+
+def validate_transition(old_status, new_status, actor_role):
+    allowed = TRANSITIONS.get((old_status, new_status))
+    if allowed is None:
+        frappe.throw(
+            _("Cannot move a delivery from {0} to {1}").format(old_status, new_status),
+            InvalidTransitionError,
+        )
+    if actor_role != SYSTEM and actor_role not in allowed:
+        frappe.throw(
+            _("A {0} cannot move a delivery from {1} to {2}").format(
+                actor_role.lower(), old_status, new_status
+            ),
+            frappe.PermissionError,
+        )
+
+
+def staff_actor_role(user=None):
+    """Manager or Dispatcher for the user, from their roles (None if neither)."""
+    roles = set(frappe.get_roles(user or frappe.session.user))
+    if roles & MANAGER_ROLES:
+        return MANAGER
+    if roles & DISPATCHER_ROLES:
+        return DISPATCHER
+    return None
+
+
+def require_staff_actor_role():
+    role = staff_actor_role()
+    if not role:
+        frappe.throw(
+            _("Only dispatchers and delivery managers can change deliveries"),
+            frappe.PermissionError,
+        )
+    return role
+
+
+def rider_for_user(user=None):
+    from ledgerctrl.ledgerctrl.doctype.rider_profile.rider_profile import RiderProfile
+
+    return RiderProfile.get_rider_for_user(user)
+
+
+def rider_owns_job(job, rider):
+    """True if the job is assigned to the rider via Rider Profile or driver Employee."""
+    if not rider:
+        return False
+    if job.rider_profile == rider:
+        return True
+    employee = frappe.db.get_value("Rider Profile", rider, "employee")
+    return bool(employee) and job.driver == employee
+
+
+def user_can_act_as(actor_role, job, user=None):
+    user = user or frappe.session.user
+    if actor_role == SYSTEM:
+        return user == "Administrator"
+    if actor_role == RIDER:
+        return rider_owns_job(job, rider_for_user(user))
+    roles = set(frappe.get_roles(user))
+    if actor_role == MANAGER:
+        return bool(roles & MANAGER_ROLES)
+    if actor_role == DISPATCHER:
+        return bool(roles & (DISPATCHER_ROLES | MANAGER_ROLES))
+    return False
+
+
+def parse_device_time(value):
+    """ISO-8601 from the device -> naive datetime in the system timezone.
+
+    A value with an offset is converted; a naive value is taken as system time.
+    """
+    if not value:
+        return None
+    if isinstance(value, datetime):
+        dt = value
+    else:
+        try:
+            dt = datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
+        except ValueError:
+            frappe.throw(_("device_time must be an ISO-8601 date-time"))
+    if dt.tzinfo is not None:
+        dt = dt.astimezone(ZoneInfo(get_system_timezone())).replace(tzinfo=None)
+    return dt
+
+
+def find_event(client_event_id):
+    if not client_event_id:
+        return None
+    return frappe.db.get_value(
+        "Delivery Event",
+        {"client_event_id": client_event_id},
+        ["name", "delivery_job", "new_status", "action", "created_by"],
+        as_dict=True,
+    )
+
+
+def job_summary(job):
+    """{name, status, timestamps} for API responses. `job` is a doc or a name."""
+    if isinstance(job, str):
+        job = frappe.db.get_value(
+            "Delivery Job", job, ["name", "status", *API_TIMESTAMPS.values()], as_dict=True
+        )
+        if not job:
+            return None
+    return {
+        "name": job.name,
+        "status": job.status,
+        "timestamps": {
+            api: (str(job.get(field)) if job.get(field) else None)
+            for api, field in API_TIMESTAMPS.items()
+        },
+    }

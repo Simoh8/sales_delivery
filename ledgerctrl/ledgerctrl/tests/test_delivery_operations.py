@@ -20,7 +20,6 @@ class TestDeliveryOperations(FrappeTestCase):
         data = {
             "customer": self.customer.name,
             "scheduled_date": nowdate(),
-            "status": "Pending",
         }
         data.update(kw)
         return frappe.get_doc({"doctype": "Delivery Job", **data}).insert(

@@ -43,9 +43,9 @@ class TestRiderApi(IntegrationTestCase):
         cls.bare_customer = cls._make_customer("Bare Cust")
         cls.bare_address = cls._make_address(cls.bare_customer, phone="+254711000009")
 
-        # Only one job per rider may be in an active status other than
-        # Pending, so the Dispatched job is created first.
-        cls.a_dispatched = cls._make_job(rider=cls.rider_a, driver=cls.emp_a, status="Dispatched")
+        # One job is moved to Assigned through the lifecycle; the others stay
+        # Pending Dispatch with rider fields set, to exercise the OR filter.
+        cls.a_dispatched = cls._make_job(rider=cls.rider_a, driver=cls.emp_a, status="Assigned")
         cls.a_both = cls._make_job(rider=cls.rider_a, driver=cls.emp_a)
         cls.a_profile_only = cls._make_job(rider=cls.rider_a)
         cls.a_driver_only = cls._make_job(driver=cls.emp_a)
@@ -145,24 +145,26 @@ class TestRiderApi(IntegrationTestCase):
         return contact.name
 
     @classmethod
-    def _make_job(cls, rider=None, driver=None, status="Pending", customer=None,
+    def _make_job(cls, rider=None, driver=None, status=None, customer=None,
                   address=None, customer_contact=None):
         # Create as Administrator. Created as a rider, User Permission
         # defaults would fill `driver` with that rider's Employee.
         frappe.set_user("Administrator")
-        return frappe.get_doc({
+        job = frappe.get_doc({
             "doctype": "Delivery Job",
             "customer": customer or cls.customer,
             "customer_address": address or cls.address,
             "customer_contact": customer_contact,
             "company": cls.company,
             "scheduled_date": nowdate(),
-            "status": status,
             "rider_profile": rider,
             "driver": driver,
             "estimated_distance": 4.2,
             "items": [{"item_code": cls.item, "item_name": cls.item, "qty": 3, "rate": 100, "amount": 300}],
-        }).insert(ignore_permissions=True).name
+        }).insert(ignore_permissions=True)
+        if status == "Assigned":
+            job.transition("Assigned", actor_role="System", rider_profile=rider)
+        return job.name
 
     def _jobs_as(self, user, **kwargs):
         frappe.set_user(user)
@@ -187,9 +189,9 @@ class TestRiderApi(IntegrationTestCase):
         self.assertIn(self.a_driver_only, a)
 
     def test_status_filter(self):
-        a = self._jobs_as(self.user_a, status="Dispatched")
+        a = self._jobs_as(self.user_a, status="Assigned")
         self.assertEqual(set(a), {self.a_dispatched})
-        self.assertEqual(self._jobs_as(self.user_b, status="Dispatched"), {})
+        self.assertEqual(self._jobs_as(self.user_b, status="Assigned"), {})
 
     def test_non_rider_is_refused(self):
         frappe.set_user(self.office_user)

@@ -2,9 +2,10 @@ import frappe
 from frappe import _
 from frappe.utils import now_datetime, nowdate, get_datetime
 from ledgerctrl.ledgerctrl.api.decorators import jwt_required
-from ledgerctrl.ledgerctrl.api.rider_api import update_location
+from ledgerctrl.ledgerctrl.api.rider_api import update_location, apply_rider_action
+from ledgerctrl.ledgerctrl import lifecycle as lc
 
-ACTIVE_STATUSES = ["Pending", "Dispatched", "Accepted", "En Route", "Arrived", "In Progress"]
+ACTIVE_STATUSES = lc.ACTIVE_STATUSES
 
 
 def _get_rider():
@@ -38,74 +39,37 @@ def _check_job_access(job_name, rider=None):
     return job
 
 
-def _advance_job_to_completed(delivery_job):
-    """Walk a Delivery Job through its valid status chain to Completed.
-
-    Used when proof of delivery (or a successful attempt) confirms the
-    delivery so the job doesn't dead-end in an intermediate status.
-    """
-    chain = ["Pending", "Dispatched", "Accepted", "En Route", "Arrived",
-             "In Progress", "Completed"]
-    job_doc = frappe.get_doc("Delivery Job", delivery_job)
-    # Server-side validated transitions; riders lack desk write permission
-    job_doc.flags.ignore_permissions = True
-    if job_doc.status not in chain:
-        return job_doc.status
-    for target in chain[chain.index(job_doc.status) + 1:]:
-        try:
-            job_doc.update_status(target)
-        except Exception:
-            frappe.log_error(
-                f"Delivery Job {delivery_job}: could not advance to {target}\n{frappe.get_traceback()}",
-                "Delivery Job auto-complete failed",
-            )
-            break
-    return job_doc.status
-
-
 @frappe.whitelist()
 @jwt_required
 def create_delivery_attempt(delivery_job, attempt_status, failure_reason=None,
                             lat=None, lng=None, notes=None, attachment=None,
                             arrival_time=None, completion_time=None,
                             idempotency_key=None):
-    """Record a delivery attempt. Idempotent via idempotency_key."""
-    if idempotency_key:
-        existing = frappe.db.get_value(
-            "Delivery Attempt",
-            {"delivery_job": delivery_job, "notes": ["like", f"%{idempotency_key}%"]},
-            "name",
+    """DEPRECATED: attempts are recorded by the delivery lifecycle.
+
+    A failed attempt becomes the rider's "fail" action (Out for Delivery or
+    Arrived -> Failed). A successful delivery must go through
+    submit_proof_of_delivery.
+    """
+    if attempt_status not in ("Failed", "Customer Unavailable"):
+        frappe.throw(
+            _("Record successful deliveries with submit_proof_of_delivery"),
+            lc.InvalidTransitionError,
         )
-        if existing:
-            return {"success_key": 1, "attempt": existing, "duplicate": True}
-
-    rider = _require_rider()
-    job = _check_job_access(delivery_job, rider=rider)
-
-    vehicle = job.vehicle
-    if not vehicle and rider:
-        vehicle = frappe.db.get_value("Rider Profile", rider, "default_vehicle")
-
-    attempt = frappe.get_doc(
-        {
-            "doctype": "Delivery Attempt",
-            "delivery_job": delivery_job,
-            "attempt_status": attempt_status,
-            "failure_reason": failure_reason,
-            "gps_latitude": lat,
-            "gps_longitude": lng,
-            "notes": (notes or "") + (f" [idem:{idempotency_key}]" if idempotency_key else ""),
-            "attachment": attachment,
-            "arrival_time": get_datetime(arrival_time) if arrival_time else now_datetime(),
-            "completion_time": get_datetime(completion_time) if completion_time else now_datetime(),
-            "rider": rider,
-            "vehicle": vehicle,
-        }
+    reason = failure_reason if failure_reason in lc.FAILURE_REASONS else (
+        "Customer unavailable" if attempt_status == "Customer Unavailable" else "Other"
     )
-    attempt.insert(ignore_permissions=True)
-    if attempt_status == "Successful":
-        _advance_job_to_completed(delivery_job)
-    return {"success_key": 1, "attempt": attempt.name}
+    if reason == "Other" and failure_reason and failure_reason not in lc.FAILURE_REASONS:
+        notes = f"{failure_reason}. {notes}" if notes else failure_reason
+    result = apply_rider_action(
+        delivery_job, "fail",
+        client_event_id=f"attempt:{idempotency_key}" if idempotency_key else frappe.generate_hash(length=20),
+        lat=lat, lng=lng, reason=reason, notes=notes or (failure_reason if reason == "Other" else None),
+    )
+    attempt = frappe.db.get_value(
+        "Delivery Attempt", {"delivery_job": delivery_job}, "name", order_by="creation desc"
+    )
+    return {"success_key": 1, "attempt": attempt, "duplicate": result["duplicate"], "job": result["job"]}
 
 
 @frappe.whitelist()
@@ -114,8 +78,15 @@ def submit_proof_of_delivery(delivery_job, delivery_attempt=None,
                              recipient_name=None, recipient_phone=None,
                              received_by=None, lat=None, lng=None,
                              customer_signature=None, delivery_photograph=None,
-                             otp=None, notes=None, idempotency_key=None):
-    """Submit digital proof of delivery."""
+                             otp=None, notes=None, idempotency_key=None,
+                             outcome=lc.DELIVERED):
+    """Submit proof of delivery: the only way to reach Delivered / Partially Delivered.
+
+    The job must be Arrived. `outcome` is the resulting status. Never changes
+    the Delivery Note (its OTP is only read).
+    """
+    if outcome not in lc.DELIVERED_STATUSES:
+        frappe.throw(_("outcome must be one of: {0}").format(", ".join(lc.DELIVERED_STATUSES)))
     if idempotency_key:
         existing = frappe.db.get_value(
             "Proof of Delivery", {"idempotency_key": idempotency_key}, "name"
@@ -157,11 +128,20 @@ def submit_proof_of_delivery(delivery_job, delivery_attempt=None,
         else:
             frappe.throw(_("Invalid OTP"), frappe.ValidationError)
 
+    job_doc = frappe.get_doc("Delivery Job", delivery_job)
+    result = job_doc.transition(
+        outcome,
+        actor_role=lc.RIDER,
+        client_event_id=f"pod:{idempotency_key}" if idempotency_key else None,
+        lat=lat, lng=lng, notes=notes, action="proof_of_delivery",
+        _via_pod=True,
+    )
+
     pod = frappe.get_doc(
         {
             "doctype": "Proof of Delivery",
             "delivery_job": delivery_job,
-            "delivery_attempt": delivery_attempt,
+            "delivery_attempt": delivery_attempt or result.attempt,
             "recipient_name": recipient_name,
             "recipient_phone": recipient_phone or frappe.db.get_value(
                 "Delivery Job", delivery_job, "customer_contact"
@@ -179,9 +159,9 @@ def submit_proof_of_delivery(delivery_job, delivery_attempt=None,
         }
     )
     pod.insert(ignore_permissions=True)
-    # POD confirms the handover — finalize the Delivery Job
-    job_status = _advance_job_to_completed(delivery_job)
-    return {"success_key": 1, "pod": pod.name, "job_status": job_status}
+    job_doc.db_set("proof_of_delivery", pod.name, update_modified=False)
+    return {"success_key": 1, "ok": True, "pod": pod.name, "job_status": job_doc.status,
+            "job": lc.job_summary(job_doc), "event_id": result.event}
 
 
 @frappe.whitelist()
@@ -369,98 +349,41 @@ def sync_offline(payloads):
 
 @frappe.whitelist()
 @jwt_required
-def reject_assignment(delivery_job, reason=None):
-    """Rider declines a Dispatched job; it returns to the dispatch pool."""
-    rider = _require_rider()
-    _check_job_access(delivery_job, rider=rider)
+def reject_assignment(delivery_job, reason=None, client_event_id=None):
+    """Rider declines an Assigned job; it returns to Pending Dispatch.
 
-    job_doc = frappe.get_doc("Delivery Job", delivery_job)
-    if job_doc.status != "Dispatched":
-        frappe.throw(
-            _("Only Dispatched deliveries can be rejected (current: {0})").format(
-                job_doc.status
-            )
-        )
-
-    frappe.db.set_value(
-        "Delivery Job",
-        delivery_job,
-        {
-            "rider_profile": None,
-            "driver": None,
-            "assigned_employee": None,
-            "vehicle": None,
-            "status": "Pending",
-        },
+    Thin wrapper over rider_api.submit_job_event(action="reject").
+    """
+    result = apply_rider_action(
+        delivery_job, "reject",
+        client_event_id=client_event_id or frappe.generate_hash(length=20),
+        reason=reason,
     )
+    return {"success_key": 1, "delivery_job": delivery_job, "status": result["job"]["status"],
+            **result}
 
-    latest = frappe.db.get_value(
-        "Assignment History",
-        {"delivery_job": delivery_job,
-         "assignment_status": ["in", ["Assigned", "Accepted"]]},
-        "name",
-        order_by="assigned_at desc",
-    )
-    if latest:
-        frappe.db.set_value(
-            "Assignment History",
-            latest,
-            {
-                "assignment_status": "Rejected",
-                "rejected_at": now_datetime(),
-                "reason_for_change": reason or "Rejected by rider",
-            },
-        )
 
-    frappe.get_doc(
-        {
-            "doctype": "Delivery Event",
-            "delivery_job": delivery_job,
-            "event_type": "Assignment",
-            "timestamp": now_datetime(),
-            "old_status": "Dispatched",
-            "new_status": "Pending",
-            "reason": reason or "Rejected by rider",
-            "notes": f"Assignment to {rider} rejected",
-            "created_via": "Mobile App",
-        }
-    ).insert(ignore_permissions=True)
-
-    frappe.db.commit()
-    return {"success_key": 1, "delivery_job": delivery_job, "status": "Pending"}
+_STATUS_TO_ACTION = {status: action for action, status in lc.RIDER_ACTIONS.items()
+                     if action != "reject"}
 
 
 @frappe.whitelist()
 @jwt_required
-def update_job_status(delivery_job, new_status, notes=None, lat=None, lng=None):
-    """Driver-facing status transition with server-side validation."""
-    rider = _require_rider()
-    job_doc = frappe.get_doc("Delivery Job", delivery_job)
-    _check_job_access(delivery_job, rider=rider)
-    if job_doc.status in ("Completed", "Cancelled"):
-        frappe.throw(_("Cannot modify a {0} delivery").format(job_doc.status))
-    # Ownership already verified; riders lack desk write permission on Delivery Job
-    job_doc.flags.ignore_permissions = True
-    job_doc.update_status(new_status, notes=notes)
-    if lat is not None and lng is not None:
-        job_doc.add_gps_log(lat, lng)
+def update_job_status(delivery_job, new_status, notes=None, lat=None, lng=None,
+                      reason=None, client_event_id=None):
+    """DEPRECATED: use rider_api.submit_job_event.
 
-    if new_status == "Accepted":
-        latest = frappe.db.get_value(
-            "Assignment History",
-            {"delivery_job": delivery_job,
-             "assignment_status": ["in", ["Assigned", "Accepted"]]},
-            "name",
-            order_by="assigned_at desc",
+    Maps the target status to a rider action (Accepted, Out for Delivery,
+    Arrived, Failed, Returned). Delivered goes through submit_proof_of_delivery.
+    """
+    action = _STATUS_TO_ACTION.get(new_status)
+    if not action:
+        frappe.throw(
+            _("Riders can't set {0} directly").format(new_status), lc.InvalidTransitionError
         )
-        if latest:
-            frappe.db.set_value(
-                "Assignment History",
-                latest,
-                {
-                    "assignment_status": "Accepted",
-                    "accepted_at": now_datetime(),
-                },
-            )
-
-    return {"success_key": 1, "status": job_doc.status}
+    result = apply_rider_action(
+        delivery_job, action,
+        client_event_id=client_event_id or frappe.generate_hash(length=20),
+        lat=lat, lng=lng, reason=reason, notes=notes,
+    )
+    return {"success_key": 1, "status": result["job"]["status"], **result}

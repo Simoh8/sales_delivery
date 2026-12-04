@@ -7,3 +7,4 @@ ledgerctrl.patches.rename_delivery_stop_to_delivery_job_stop
 # Patches added in this section will be executed after doctypes are migrated
 
 ledgerctrl.patches.create_delivery_note_otp_fields
+ledgerctrl.patches.retail_lifecycle_statuses

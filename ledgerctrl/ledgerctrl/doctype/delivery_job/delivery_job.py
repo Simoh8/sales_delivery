@@ -1,42 +1,47 @@
 import frappe
 from frappe.model.document import Document
-from frappe.utils import now_datetime, get_datetime, add_to_date, getdate, get_time
+from frappe.utils import now_datetime, get_datetime, getdate, get_time
 from datetime import datetime, timedelta
 from frappe import _
 
-ACTIVE_STATUSES = ["Pending", "Dispatched", "Accepted", "En Route", "Arrived", "In Progress"]
+from ledgerctrl.ledgerctrl import lifecycle as lc
+
+# Kept for older imports; the lifecycle module is the source of truth.
+ACTIVE_STATUSES = lc.ACTIVE_STATUSES
 
 
 class DeliveryJob(Document):
+    def validate(self):
+        self.guard_status()
+
     def before_save(self):
         """Validate and set timestamps before saving."""
         if not self.company:
             self.company = self._resolve_company()
         self.check_idempotency()
-        self.validate_rider_availability()
         self.set_actual_duration()
         self.calculate_delay()
         self.calculate_revenue()
         self.update_sla_status()
 
-    def on_update(self):
-        """Log status changes as delivery events."""
-        if self.get_doc_before_save():
-            old_status = self.get_doc_before_save().status
-            if old_status != self.status:
-                self.log_status_change(old_status, self.status)
-                self.handle_status_side_effects(old_status, self.status)
-
-        # Keep batch counters in sync
-        if self.delivery_batch:
-            try:
-                from ledgerctrl.ledgerctrl.doctype.delivery_batch.delivery_batch import (
-                    DeliveryBatch,
+    def guard_status(self):
+        """Status changes only through transition()."""
+        if self.flags.in_transition:
+            return
+        if self.is_new():
+            if self.status and self.status != lc.PENDING_DISPATCH:
+                frappe.throw(
+                    _("New delivery jobs start as {0}").format(lc.PENDING_DISPATCH),
+                    lc.InvalidTransitionError,
                 )
-
-                DeliveryBatch.refresh_batch_stats(self.delivery_batch)
-            except Exception:
-                frappe.log_error(frappe.get_traceback(), "Batch stats refresh failed")
+            self.status = lc.PENDING_DISPATCH
+            return
+        before = self.get_doc_before_save()
+        if before and before.status != self.status:
+            frappe.throw(
+                _("Delivery status can only change through the delivery lifecycle"),
+                lc.InvalidTransitionError,
+            )
 
     def _resolve_company(self):
         """Resolve company from user default, assigned employee, or first company."""
@@ -65,84 +70,263 @@ class DeliveryJob(Document):
                     frappe.DuplicateEntryError,
                 )
 
-    def validate_rider_availability(self):
-        """Prevent assigning an occupied rider unless settings allow it."""
-        if not self.rider_profile or self.status in ("Completed", "Cancelled"):
-            return
-        settings = frappe.get_single("Delivery Settings")
-        if getattr(settings, "allow_multiple_active_deliveries", 0):
-            return
-        active_jobs = frappe.get_all(
-            "Delivery Job",
-            filters={
-                "rider_profile": self.rider_profile,
-                "status": ["in", ACTIVE_STATUSES],
-                "name": ["!=", self.name or ""],
-            },
-            fields=["name"],
-        )
-        if active_jobs and self.status in ("Dispatched", "Accepted", "En Route", "In Progress"):
+    # ------------------------------------------------------------------
+    # Lifecycle
+    # ------------------------------------------------------------------
+
+    def transition(self, new_status, *, actor_role, reason=None, notes=None,
+                   client_event_id=None, device_time=None, lat=None, lng=None,
+                   rider_profile=None, vehicle=None, action=None,
+                   assigned_via="Manual", _via_pod=False):
+        """The only way to change a Delivery Job's status.
+
+        Validates the transition and the actor, sets the server timestamp,
+        updates assignment, attempts and rider availability, appends a
+        Delivery Event and rolls up the job's Delivery Run.
+
+        Re-sending a client_event_id that was already applied returns the
+        original event without applying anything (duplicate=True).
+        Returns frappe._dict(event, duplicate, attempt).
+        """
+        # Serialise transitions on this job, then work on fresh data.
+        frappe.db.sql("SELECT name FROM `tabDelivery Job` WHERE name = %s FOR UPDATE", self.name)
+        self.reload()
+
+        existing = lc.find_event(client_event_id)
+        if existing:
+            if existing.delivery_job != self.name or existing.new_status != new_status:
+                frappe.throw(
+                    _("client_event_id {0} was already used for a different action").format(
+                        client_event_id
+                    ),
+                    lc.InvalidTransitionError,
+                )
+            return frappe._dict(event=existing.name, duplicate=True, attempt=None)
+
+        old_status = self.status
+        lc.validate_transition(old_status, new_status, actor_role)
+        if not lc.user_can_act_as(actor_role, self):
+            frappe.throw(_("Not authorized for this delivery"), frappe.PermissionError)
+        if new_status in lc.POD_ONLY_STATUSES and not _via_pod:
             frappe.throw(
-                _("Rider {0} already has active delivery {1}").format(
-                    self.rider_profile, active_jobs[0].name
-                ),
-                frappe.ValidationError,
+                _("{0} is recorded through proof of delivery").format(new_status),
+                lc.InvalidTransitionError,
             )
+        self._validate_reason(old_status, new_status, actor_role, reason, notes)
 
-    def handle_status_side_effects(self, old_status, new_status):
-        """Update rider availability and timestamps on status changes."""
+        device_dt = lc.parse_device_time(device_time)
         now = now_datetime()
-        if new_status == "Accepted" and not self.accepted_at:
-            self.db_set("accepted_at", now)
-        if new_status == "En Route" and not self.en_route_at:
-            self.db_set("en_route_at", now)
-        if new_status == "Arrived" and not self.arrived_at:
-            self.db_set("arrived_at", now)
-        if new_status == "In Progress" and not self.started_delivery_at:
-            self.db_set("started_delivery_at", now)
-            if not self.actual_pickup_time:
-                self.db_set("actual_pickup_time", now)
-        if new_status == "Completed":
-            self.db_set("completed_at", now)
-            self.db_set("actual_delivery_time", now)
-        if new_status in ("Completed", "Failed", "Cancelled") and self.rider_profile:
-            self._update_rider_availability(new_status)
+        previous_rider = self.rider_profile
 
-    def _update_rider_availability(self, new_status):
+        if new_status == lc.ASSIGNED:
+            self._apply_assignment(rider_profile or self.rider_profile, vehicle, actor_role)
+        elif new_status == lc.PENDING_DISPATCH:
+            self.rider_profile = None
+            self.driver = None
+            self.assigned_employee = None
+            self.vehicle = None
+        if new_status == lc.FAILED:
+            self.failure_reason = reason
+        if new_status in lc.DELIVERED_STATUSES:
+            self.actual_delivery_time = now
+
+        stamp = lc.TIMESTAMP_FIELDS.get(new_status)
+        if stamp:
+            self.set(stamp, now)
+        self.status = new_status
+
+        self.flags.in_transition = True
+        self.flags.ignore_permissions = True
+        try:
+            self.save()
+        finally:
+            self.flags.in_transition = False
+
+        self._update_assignment_history(old_status, new_status, actor_role, reason, now, assigned_via)
+        attempt = self._record_attempt(new_status, reason, notes, lat, lng, now, previous_rider)
+
+        event = frappe.get_doc({
+            "doctype": "Delivery Event",
+            "delivery_job": self.name,
+            "event_type": "Status Change",
+            "timestamp": now,
+            "created_by": frappe.session.user,
+            "actor_role": actor_role,
+            "action": action,
+            "old_status": old_status,
+            "new_status": new_status,
+            "reason": reason,
+            "notes": notes,
+            "latitude": lat,
+            "longitude": lng,
+            "created_via": {lc.RIDER: "Mobile App", lc.SYSTEM: "System"}.get(actor_role, "Manual"),
+            "client_event_id": client_event_id or None,
+            "device_time": device_dt,
+        }).insert(ignore_permissions=True)
+
+        self._update_rider_availability(old_status, new_status, previous_rider)
+        if self.delivery_batch:
+            from ledgerctrl.ledgerctrl.doctype.delivery_batch.delivery_batch import DeliveryBatch
+
+            DeliveryBatch.refresh_batch_stats(self.delivery_batch)
+
+        return frappe._dict(event=event.name, duplicate=False, attempt=attempt)
+
+    def _validate_reason(self, old_status, new_status, actor_role, reason, notes):
+        if new_status == lc.FAILED:
+            if reason not in lc.FAILURE_REASONS:
+                frappe.throw(
+                    _("A failure reason is required: {0}").format(", ".join(lc.FAILURE_REASONS))
+                )
+            if reason == "Other" and not (notes or "").strip():
+                frappe.throw(_("Notes are required when the failure reason is Other"))
+        elif new_status == lc.PENDING_DISPATCH and actor_role == lc.RIDER:
+            if not (reason or "").strip():
+                frappe.throw(_("A reason is required to reject a delivery"))
+        elif new_status == lc.CANCELLED and actor_role != lc.SYSTEM:
+            if not (reason or "").strip():
+                frappe.throw(_("A reason is required to cancel a delivery"))
+
+    def _apply_assignment(self, rider_profile, vehicle, actor_role):
+        if not rider_profile:
+            frappe.throw(_("Choose a rider to assign the delivery to"))
+        rp = frappe.db.get_value(
+            "Rider Profile", rider_profile, ["name", "employee", "employment_status", "default_vehicle"],
+            as_dict=True,
+        )
+        if not rp:
+            frappe.throw(_("Rider Profile {0} not found").format(rider_profile), frappe.DoesNotExistError)
+        if rp.employment_status != "Active":
+            frappe.throw(_("Rider {0} is not active").format(rider_profile))
+
+        # One active job per rider for standalone jobs, unless settings allow
+        # more. Jobs in a Delivery Run are exempt; so is the system actor.
+        if actor_role != lc.SYSTEM and not self.delivery_batch and not frappe.db.get_single_value(
+            "Delivery Settings", "allow_multiple_active_deliveries"
+        ):
+            busy = frappe.db.get_value(
+                "Delivery Job",
+                {"rider_profile": rider_profile, "status": ["in", lc.ACTIVE_STATUSES], "name": ["!=", self.name]},
+                "name",
+            )
+            if busy:
+                frappe.throw(_("Rider {0} already has active delivery {1}").format(rider_profile, busy))
+
+        self.rider_profile = rp.name
+        self.driver = rp.employee
+        self.assigned_employee = rp.employee
+        self.vehicle = vehicle or self.vehicle or rp.default_vehicle
+        self.failure_reason = None
+
+    def _open_assignment(self):
+        return frappe.db.get_value(
+            "Assignment History",
+            {"delivery_job": self.name, "assignment_status": ["in", ["Assigned", "Accepted"]]},
+            "name",
+            order_by="assigned_at desc, creation desc",
+        )
+
+    def _update_assignment_history(self, old_status, new_status, actor_role, reason, now, assigned_via):
+        if new_status == lc.ASSIGNED:
+            frappe.get_doc({
+                "doctype": "Assignment History",
+                "delivery_job": self.name,
+                "driver": self.driver,
+                "driver_name": frappe.db.get_value("Rider Profile", self.rider_profile, "rider_name"),
+                "vehicle": self.vehicle,
+                "assigned_by": frappe.session.user,
+                "assigned_at": now,
+                "assigned_via": assigned_via,
+                "assignment_status": "Assigned",
+            }).insert(ignore_permissions=True)
+            return
+
+        current = self._open_assignment()
+        if not current:
+            return
+        if new_status == lc.ACCEPTED:
+            updates = {"assignment_status": "Accepted", "accepted_at": now}
+        elif new_status == lc.PENDING_DISPATCH and actor_role == lc.RIDER:
+            updates = {"assignment_status": "Rejected", "rejected_at": now, "reason_for_change": reason}
+        elif new_status in (lc.PENDING_DISPATCH, lc.CANCELLED):
+            updates = {"assignment_status": "Unassigned", "unassigned_at": now,
+                       "reason_for_change": reason or new_status}
+        elif new_status in lc.DELIVERED_STATUSES or new_status == lc.RETURNED:
+            updates = {"assignment_status": "Completed"}
+        else:
+            return
+        frappe.db.set_value("Assignment History", current, updates)
+
+    def _record_attempt(self, new_status, reason, notes, lat, lng, now, rider):
+        """One Delivery Attempt per trip out: recorded at its outcome."""
+        if new_status == lc.FAILED:
+            attempt_status = "Customer Unavailable" if reason == "Customer unavailable" else "Failed"
+            failure = reason + (f": {notes}" if notes else "")
+        elif new_status in lc.DELIVERED_STATUSES:
+            attempt_status, failure = "Successful", None
+        else:
+            return None
+        attempt = frappe.get_doc({
+            "doctype": "Delivery Attempt",
+            "delivery_job": self.name,
+            "rider": rider,
+            "vehicle": self.vehicle,
+            "attempt_date": now.date(),
+            "arrival_time": self.arrived_at,
+            "completion_time": now,
+            "attempt_status": attempt_status,
+            "failure_reason": failure,
+            "gps_latitude": lat,
+            "gps_longitude": lng,
+            "notes": notes if new_status != lc.FAILED else None,
+        }).insert(ignore_permissions=True)
+        return attempt.name
+
+    def _update_rider_availability(self, old_status, new_status, rider):
+        """Busy while out for delivery; released when the rider's part ends."""
+        if not rider:
+            return
         try:
             from ledgerctrl.ledgerctrl.doctype.rider_availability.rider_availability import (
                 RiderAvailability,
             )
 
-            if new_status == "Completed":
+            if new_status == lc.OUT_FOR_DELIVERY:
                 RiderAvailability.set_status(
-                    self.rider_profile,
-                    "Available",
-                    current_delivery_job=None,
-                    notes="Delivery {0} completed".format(self.name),
+                    rider, "Busy", current_delivery_job=self.name,
+                    notes=f"Out for delivery: {self.name}",
                 )
-            elif new_status in ("Failed", "Cancelled"):
-                # Rider may still have other active jobs; mark busy only if none remain
-                remaining = frappe.db.count(
-                    "Delivery Job",
-                    {
-                        "rider_profile": self.rider_profile,
-                        "status": ["in", ACTIVE_STATUSES],
-                        "name": ["!=", self.name],
-                    },
-                )
-                RiderAvailability.set_status(
-                    self.rider_profile,
-                    "Busy" if remaining else "Available",
-                    notes="Delivery {0} {1}".format(self.name, new_status.lower()),
-                )
+                return
+            releases = (
+                new_status in (lc.DELIVERED, lc.PARTIALLY_DELIVERED, lc.RETURNED, lc.CANCELLED)
+                or (new_status == lc.PENDING_DISPATCH and old_status in lc.ACTIVE_STATUSES + [lc.FAILED])
+            )
+            if not releases:
+                return
+            current = RiderAvailability.get_current_status(rider)
+            if current["status"] != "Busy":
+                return  # don't override Offline / On Break set by the rider
+            on_road = frappe.db.get_value(
+                "Delivery Job",
+                {"rider_profile": rider, "status": ["in", lc.ON_ROAD_STATUSES + [lc.FAILED]],
+                 "name": ["!=", self.name]},
+                "name",
+            )
+            RiderAvailability.set_status(
+                rider, "Busy" if on_road else "Available", current_delivery_job=on_road,
+                notes=f"{self.name}: {new_status}",
+            )
         except Exception:
             frappe.log_error(frappe.get_traceback(), "Rider availability update failed")
 
+    # ------------------------------------------------------------------
+    # Derived fields
+    # ------------------------------------------------------------------
+
     def set_actual_duration(self):
-        """Calculate actual duration from started to completed."""
-        if self.started_delivery_at and self.completed_at:
-            duration = self.completed_at - self.started_delivery_at
+        """Minutes from leaving the store (Out for Delivery) to delivery."""
+        if self.en_route_at and self.completed_at:
+            duration = get_datetime(self.completed_at) - get_datetime(self.en_route_at)
             self.actual_duration = int(duration.total_seconds() / 60)
 
     def calculate_delay(self):
@@ -152,10 +336,7 @@ class DeliveryJob(Document):
                 getdate(self.scheduled_date),
                 get_time(self.scheduled_time)
             )
-            if scheduled_datetime.tzinfo is None:
-                scheduled_datetime = scheduled_datetime.replace(tzinfo=self.completed_at.tzinfo)
-
-            delay = self.completed_at - scheduled_datetime
+            delay = get_datetime(self.completed_at) - scheduled_datetime
             self.delay_minutes = int(delay.total_seconds() / 60)
 
     def calculate_revenue(self):
@@ -201,99 +382,34 @@ class DeliveryJob(Document):
             remaining = (deadline - now).total_seconds() / 60
             self.sla_status = "At Risk" if remaining <= 30 else "On Track"
 
-    def log_status_change(self, old_status, new_status):
-        """Create a delivery event for status changes."""
-        frappe.get_doc({
-            "doctype": "Delivery Event",
-            "delivery_job": self.name,
-            "event_type": "Status Change",
-            "old_status": old_status,
-            "new_status": new_status,
-            "timestamp": datetime.utcnow(),
-            "notes": f"Status changed from {old_status} to {new_status}"
-        }).insert(ignore_permissions=True)
-
-    def update_status(self, new_status, notes=None):
-        """Update delivery job status with validation."""
-        valid_transitions = {
-            "Pending": ["Dispatched", "Cancelled"],
-            "Dispatched": ["Accepted", "Cancelled"],
-            "Accepted": ["En Route", "Cancelled"],
-            "En Route": ["Arrived", "Cancelled"],
-            "Arrived": ["In Progress", "Cancelled"],
-            "In Progress": ["Completed", "Failed"],
-            "Completed": [],
-            "Cancelled": [],
-            "Failed": ["Pending", "Cancelled"]
-        }
-
-        if new_status not in valid_transitions.get(self.status, []):
-            frappe.throw(
-                _(f"Cannot transition from {self.status} to {new_status}"),
-                frappe.ValidationError
-            )
-
-        self.status = new_status
-
-        # Set timestamp based on status
-        timestamp_field = {
-            "Dispatched": "dispatched_at",
-            "Accepted": "accepted_at",
-            "En Route": "en_route_at",
-            "Arrived": "arrived_at",
-            "In Progress": "started_delivery_at",
-            "Completed": "completed_at",
-            "Cancelled": "cancelled_at"
-        }.get(new_status)
-
-        if timestamp_field:
-            setattr(self, timestamp_field, datetime.utcnow())
-
-        if notes:
-            self.delivery_notes = notes
-
-        self.save()
+    # ------------------------------------------------------------------
+    # Helpers kept for existing callers
+    # ------------------------------------------------------------------
 
     def add_gps_log(self, latitude, longitude, accuracy=None, speed=None):
         """Add a GPS log entry for this delivery job."""
         frappe.get_doc({
             "doctype": "GPS Log",
             "delivery_job": self.name,
+            "driver": self.driver,
+            "vehicle": self.vehicle,
             "latitude": latitude,
             "longitude": longitude,
-            "accuracy": accuracy,
+            "location_accuracy": accuracy,
             "speed": speed,
-            "timestamp": datetime.utcnow()
+            "timestamp": now_datetime(),
         }).insert(ignore_permissions=True)
 
     def assign_driver(self, driver_id, vehicle_id=None):
-        """Assign a driver to this delivery job."""
-        old_driver = self.driver
-
-        self.driver = driver_id
-        if vehicle_id:
-            self.vehicle = vehicle_id
-
-        self.save()
-
-        # Log assignment history
-        frappe.get_doc({
-            "doctype": "Assignment History",
-            "delivery_job": self.name,
-            "driver": driver_id,
-            "vehicle": vehicle_id,
-            "assigned_at": datetime.utcnow(),
-            "notes": f"Assigned to driver {driver_id}"
-        }).insert(ignore_permissions=True)
-
-        # Log event if driver changed
-        if old_driver and old_driver != driver_id:
-            frappe.get_doc({
-                "doctype": "Delivery Event",
-                "delivery_job": self.name,
-                "event_type": "Reassignment",
-                "old_status": f"Driver: {old_driver}",
-                "new_status": f"Driver: {driver_id}",
-                "timestamp": datetime.utcnow(),
-                "notes": f"Driver reassigned from {old_driver} to {driver_id}"
-            }).insert(ignore_permissions=True)
+        """Assign the job to the rider whose Employee is driver_id (via transition)."""
+        rider = frappe.db.get_value(
+            "Rider Profile", {"employee": driver_id, "employment_status": "Active"}, "name"
+        )
+        if not rider:
+            frappe.throw(_("Employee {0} has no active Rider Profile").format(driver_id))
+        return self.transition(
+            lc.ASSIGNED,
+            actor_role=lc.require_staff_actor_role(),
+            rider_profile=rider,
+            vehicle=vehicle_id,
+        )

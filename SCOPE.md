@@ -34,74 +34,118 @@ These stay installed with their data intact. They have no Command Center menu en
 - **Delivery Incident:** reporting incidents during a delivery.
 - **Company settings:** per-company delivery settings.
 
-## Target lifecycle (to implement in Feature D)
+## Delivery lifecycle (implemented in Feature D)
+
+The rules live in `ledgerctrl/ledgerctrl/lifecycle.py`. Every status change goes through `DeliveryJob.transition`, which:
+- checks the transition and the actor's role;
+- stamps server time (system timezone);
+- appends a Delivery Event with the actor, the device time, the location and the `client_event_id`;
+- keeps Assignment History, Delivery Attempts, rider availability and the Delivery Run up to date.
+
+No other code sets Delivery Job.status, and a test enforces this.
 
 ### Delivery Job
 
 ```mermaid
 stateDiagram-v2
     [*] --> PendingDispatch
-    PendingDispatch --> Assigned
-    Assigned --> Accepted
-    Assigned --> PendingDispatch : Rejected
-    Accepted --> OutForDelivery
-    OutForDelivery --> Arrived
-    Arrived --> Delivered
-    Arrived --> PartiallyDelivered
-    Arrived --> Failed
-    PartiallyDelivered --> Returned
-    Failed --> Returned
-    PendingDispatch --> Cancelled
-    Assigned --> Cancelled
-    Accepted --> Cancelled
+    PendingDispatch --> Assigned : assign (dispatcher)
+    PendingDispatch --> Cancelled : cancel (dispatcher)
+    Assigned --> Accepted : accept (rider)
+    Assigned --> PendingDispatch : reject (rider) / unassign (dispatcher)
+    Assigned --> Cancelled : cancel (dispatcher)
+    Accepted --> OutForDelivery : start (rider)
+    Accepted --> PendingDispatch : unassign (dispatcher)
+    Accepted --> Cancelled : cancel (dispatcher)
+    OutForDelivery --> Arrived : arrive (rider)
+    OutForDelivery --> Failed : fail (rider)
+    Arrived --> Delivered : proof of delivery (rider)
+    Arrived --> PartiallyDelivered : proof of delivery (rider)
+    Arrived --> Failed : fail (rider)
+    Failed --> Returned : return (rider or dispatcher)
+    Failed --> PendingDispatch : re-attempt (dispatcher)
     Delivered --> [*]
+    PartiallyDelivered --> [*]
     Returned --> [*]
     Cancelled --> [*]
 ```
 
-- **Main path:** Pending Dispatch → Assigned → Accepted → Out for Delivery → Arrived → Delivered | Partially Delivered | Failed → Returned.
-- **Rejected:** when the rider rejects an assignment, the job goes back to Pending Dispatch. The rejection is recorded as an event and in Assignment History; it isn't a resting status.
-- **Returned:** applies after Partially Delivered or Failed, when the goods come back to the store.
-- **Cancelled** is terminal. Only a Dispatcher or Logistics Manager can set it, and only before Out for Delivery (from Pending Dispatch, Assigned or Accepted).
-  - The PRD's roles map to `Delivery Dispatcher` and `Delivery Manager`. There is no "Logistics Manager" role yet, so this mapping is *inferred*.
+| From | To | Who | Notes |
+|---|---|---|---|
+| Pending Dispatch | Assigned | Dispatcher, Manager | Needs a rider; vehicle optional. A standalone job needs a rider with no other active job unless `allow_multiple_active_deliveries` is on; jobs in a run are exempt. |
+| Pending Dispatch | Cancelled | Dispatcher, Manager | Reason required. |
+| Assigned | Accepted | Assigned rider | |
+| Assigned | Pending Dispatch | Assigned rider (reject, reason required) or Dispatcher, Manager (unassign) | Clears rider, driver, employee and vehicle. Assignment History becomes Rejected or Unassigned. |
+| Assigned | Cancelled | Dispatcher, Manager | Reason required. |
+| Accepted | Out for Delivery | Assigned rider | "Goods loaded, leaving the store". The rider becomes Busy. |
+| Accepted | Pending Dispatch | Dispatcher, Manager (unassign) | Same clean-up as above. No unassign once the job is Out for Delivery. |
+| Accepted | Cancelled | Dispatcher, Manager | Reason required. |
+| Out for Delivery | Arrived | Assigned rider | |
+| Out for Delivery / Arrived | Failed | Assigned rider | Reason from: Customer unavailable, Customer rejected delivery, Wrong address, Damaged goods, Other ("Other" needs notes). Records a Delivery Attempt. |
+| Arrived | Delivered / Partially Delivered | Assigned rider, **only through `submit_proof_of_delivery`** (its `outcome`) | Records a successful Delivery Attempt. |
+| Failed | Returned | Assigned rider, Dispatcher, Manager | Goods back at the store. |
+| Failed | Pending Dispatch | Dispatcher, Manager (re-attempt) | The next trip records a new Delivery Attempt. |
+
+- **Terminal statuses:** Delivered, Partially Delivered, Returned and Cancelled.
+- **Roles:**
+  - Dispatcher = `Delivery Dispatcher` or `Delivery Supervisor`. Manager = `Delivery Manager` or `System Manager`, and can do anything a dispatcher can.
+  - The PRD's "Logistics Manager" maps to `Delivery Manager` (*inferred*).
+  - A `System` actor exists for Administrator only (demo data, patches, test fixtures). It still follows the table and can't reach Delivered without proof of delivery.
+- **Timestamps** (server time):
+
+  | Status | Field |
+  |---|---|
+  | Assigned | `dispatched_at` (label "Assigned At") |
+  | Accepted | `accepted_at` |
+  | Out for Delivery | `en_route_at` (label "Out for Delivery At") |
+  | Arrived | `arrived_at` |
+  | Delivered / Partially Delivered | `completed_at` (label "Delivered At") |
+  | Failed | `failed_at` |
+  | Returned | `returned_at` |
+  | Cancelled | `cancelled_at` |
+
+  The rider's device time is stored separately on the Delivery Event (`device_time`).
+
+### Rider app API
+
+`rider_api.submit_job_event(delivery_job, action, client_event_id, device_time, lat, lng, reason, notes)`, with action one of accept, reject, start, arrive, fail or return.
+- **Idempotent:** re-sending a `client_event_id` returns the original result.
+- **Success:** `{ok, job: {name, status, timestamps}, event_id, duplicate}`.
+- **Invalid action for the job's state:** HTTP 409 with `{ok: false, error: "invalid_transition", message, job}`.
+- **Old endpoints:** `update_job_status` and `create_delivery_attempt` are deprecated wrappers over it.
 
 ### Delivery Run (DocType: Delivery Batch)
 
-Draft → Assigned → In Progress → Completed.
+Draft → Assigned (dispatch: every Pending Dispatch job is assigned to the run's rider) → In Progress (when its first job is Out for Delivery) → Completed (when every job is terminal; Failed isn't, until the goods are Returned).
 
-**Cancelled** is terminal. Only a Dispatcher or Logistics Manager can set it, and only before In Progress (from Draft or Assigned).
+**Cancelled:** Dispatcher or Manager, only before In Progress. Its Assigned and Accepted jobs go back to Pending Dispatch and leave the run.
 
-### GPS
+### GPS (implemented)
 
-The rider app records and sends GPS only while a job is **Out for Delivery** or **Arrived**.
+`rider_api.update_location` writes a GPS Log only for the caller's own job, and only while it is **Out for Delivery** or **Arrived**:
+- another rider's job gets 403;
+- any other status gets 409.
 
-### Mapping from current statuses
+Without a job, it only updates the rider's last known location.
 
-All rows are **to implement in Feature D**.
+### Status conversion
 
-| Current Delivery Job status | Target status |
+The patch `ledgerctrl.patches.retail_lifecycle_statuses` converts existing data:
+
+| Old Delivery Job status | New |
 |---|---|
 | Pending | Pending Dispatch |
 | Dispatched | Assigned |
-| Accepted | Accepted |
 | En Route | Out for Delivery |
-| Arrived | Arrived |
-| In Progress | Arrived (merged) |
+| In Progress | Arrived |
 | Completed | Delivered |
-| Failed | Failed |
-| Cancelled | Cancelled (Dispatcher or Logistics Manager only, before Out for Delivery) |
-| — | Partially Delivered (new) |
-| — | Returned (new) |
-| — | Rejected (new: transition back to Pending Dispatch, not a stored status) |
+| Accepted, Arrived, Failed, Cancelled | Unchanged |
 
-| Current Delivery Batch status | Target Delivery Run status |
+| Old Delivery Batch status | New |
 |---|---|
-| Draft | Draft |
-| Ready | Draft (merged) |
+| Ready | Draft |
 | Dispatched | Assigned |
-| In Progress | In Progress |
-| Completed | Completed |
-| Cancelled | Cancelled (Dispatcher or Logistics Manager only, before In Progress) |
+| Draft, In Progress, Completed, Cancelled | Unchanged |
 
 ## PRD terms
 
@@ -120,4 +164,9 @@ All rows are **to implement in Feature D**.
 
 Delivery execution **never closes, cancels or changes a submitted Delivery Note**. Delivery state lives on the Delivery Job and its child records.
 
-The existing OTP hooks on Delivery Note (`ledgerctrl/ledgerctrl/api/delivery_note_events.py`) must be reviewed against this rule in Feature D.
+**Implemented in Feature D:**
+- `generate_otp` only sets the OTP before the Delivery Note is submitted.
+- The Delivery Note `before_save` OTP hook is gone.
+- `close_delivery_note_with_otp` only verifies the OTP for the caller's own job and records a Delivery Event.
+- Proof of delivery reads the OTP but never writes to the Delivery Note.
+- A test checks that the Delivery Note's status, docstatus and modified are unchanged after delivery.

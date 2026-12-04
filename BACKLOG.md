@@ -2,10 +2,14 @@
 
 Known issues we've chosen not to fix yet.
 
-- **`avg_stops_per_trip` reports the wrong value.** `ledgerctrl/ledgerctrl/api/analytics_api.py:451` returns `avg_stops_per_trip`, but the value comes from `AVG(waiting_duration)` over completed Delivery Job Stops (query at lines 429–433). So the Command Center's Analytics "Stops/trip" tile (`frontend/src/pages/Analytics.jsx:139`) shows average waiting minutes, not stops per trip. The query also ignores the report's date range.
+- **`avg_stops_per_trip` reports the wrong value.** `ledgerctrl/ledgerctrl/api/analytics_api.py:454` returns `avg_stops_per_trip`, but the value comes from `AVG(waiting_duration)` over completed Delivery Job Stops (query at lines 432–436). So the Command Center's Analytics "Stops/trip" tile (`frontend/src/pages/Analytics.jsx:139`) shows average waiting minutes, not stops per trip. The query also ignores the report's date range.
 - **Rider endpoints should also require the Delivery Rider role (roles/permissions feature).** `rider_api` and `delivery_ops_api` only check that the user has an Active Rider Profile (`_require_rider`). They never check the `Delivery Rider` role.
 - **JWT login also creates a Frappe session via `post_login`; review.** `login_api.user_logn` calls `LoginManager.post_login()` even when `use_jwt=1`, so every app login leaves an unused desk session.
-- **OTP endpoint closes the Delivery Note and doesn't check job ownership (Feature D).** `delivery_note_events.close_delivery_note_with_otp` sets the Delivery Note to "Closed" and saves it, which breaks the SCOPE.md rule. It also never checks that the caller's job is linked to that Delivery Note. The rider app's OTP button stays disabled until this is reworked.
+- **Dispatcher buttons for the lifecycle (Command Center).** These endpoints have no UI yet:
+  - `command_center_api.cancel_delivery`, `redispatch_delivery` (Failed → Pending Dispatch) and `mark_returned`;
+  - `unassign_delivery` for Accepted jobs.
+  Delivery Runs also need endpoints and buttons for `DeliveryBatch.dispatch` and `DeliveryBatch.cancel_run`.
+- **Partially Delivered: handle return of undelivered items to the store** (proof-of-delivery feature, with item quantities).
 
 ## Frozen-area leaks on kept pages (later feature: remove frozen widgets)
 

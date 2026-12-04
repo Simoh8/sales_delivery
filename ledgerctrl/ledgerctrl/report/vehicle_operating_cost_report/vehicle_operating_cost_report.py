@@ -28,7 +28,7 @@ def execute(filters=None):
        (SELECT ROUND(SUM(total_cost),2) FROM `tabVehicle Maintenance Record` m WHERE m.vehicle=v.name AND m.maintenance_date BETWEEN %(date_from)s AND %(date_to)s AND m.status!='Cancelled') maint_cost,
        (SELECT ROUND(SUM(total_cost),2) FROM `tabFuel Log` f WHERE f.vehicle=v.name AND f.fuel_date BETWEEN %(date_from)s AND %(date_to)s) +
        (SELECT ROUND(SUM(total_cost),2) FROM `tabVehicle Maintenance Record` m WHERE m.vehicle=v.name AND m.maintenance_date BETWEEN %(date_from)s AND %(date_to)s AND m.status!='Cancelled') total_cost,
-       (SELECT COUNT(*) FROM `tabDelivery Job` d WHERE d.vehicle=v.name AND d.status='Completed' AND d.scheduled_date BETWEEN %(date_from)s AND %(date_to)s) deliveries
+       (SELECT COUNT(*) FROM `tabDelivery Job` d WHERE d.vehicle=v.name AND d.status IN ('Delivered','Partially Delivered') AND d.scheduled_date BETWEEN %(date_from)s AND %(date_to)s) deliveries
 FROM `tabVehicle` v
 ORDER BY total_cost DESC""".format(where=where)
     data = frappe.db.sql(sql, values, as_dict=True)

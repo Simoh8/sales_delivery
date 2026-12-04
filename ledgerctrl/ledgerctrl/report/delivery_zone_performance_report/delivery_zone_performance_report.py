@@ -25,10 +25,10 @@ def execute(filters=None):
     # Inject non-date filters as literal values (Link/Select validated server-side)
     sql = """SELECT dj.delivery_zone zone,
        COUNT(*) total,
-       SUM(dj.status='Completed') completed,
+       SUM(dj.status IN ('Delivered','Partially Delivered')) completed,
        SUM(dj.status='Failed') failed,
-       ROUND(SUM(dj.status='Completed')/NULLIF(COUNT(*)-SUM(dj.status='Cancelled'),0)*100,2) success_pct,
-       ROUND(AVG(CASE WHEN dj.status='Completed' THEN dj.actual_duration END),1) avg_duration,
+       ROUND(SUM(dj.status IN ('Delivered','Partially Delivered'))/NULLIF(COUNT(*)-SUM(dj.status='Cancelled'),0)*100,2) success_pct,
+       ROUND(AVG(CASE WHEN dj.status IN ('Delivered','Partially Delivered') THEN dj.actual_duration END),1) avg_duration,
        ROUND(SUM(COALESCE(dj.delivery_revenue, dj.customer_delivery_charge, dj.grand_total,0) - COALESCE(dj.actual_delivery_cost,0)),2) revenue
 FROM `tabDelivery Job` dj
 {where}

@@ -207,8 +207,9 @@ permission_query_conditions = {
 # }
 doc_events = {
     "Delivery Note": {
+        # Sets the OTP before submit. Delivery execution never changes a
+        # submitted Delivery Note (SCOPE.md).
         "before_submit": "ledgerctrl.ledgerctrl.api.delivery_note_events.generate_otp",
-        "before_save": "ledgerctrl.ledgerctrl.api.delivery_note_events.validate_otp"
     },
     "Delivery Job": {
         "on_update": "ledgerctrl.ledgerctrl.doctype.delivery_job.delivery_job_events.on_job_update"

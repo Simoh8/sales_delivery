@@ -35,42 +35,8 @@ def generate_otp(doc, method):
     frappe.msgprint(_("OTP generated for Delivery Note: {0}").format(otp))
 
 
-def validate_otp(doc, method):
-    """
-    Ensure the user provides a correct OTP when setting the Delivery Note status to 'Closed'.
-    """
-    if doc.docstatus != 1:
-        return  # Only validate OTP for submitted documents
-
-    if doc.status != "Closed":
-        return  # Only apply OTP check when closing
-
-    if not _otp_fields_available():
-        return
-
-    _ensure_otp_fields_present(doc)
-    _validate_otp_match(doc)
-
-    doc.custom_otp_verified = 1
-
-
-# --- Helpers --- #
-
 def _create_otp(length=6):
     return str(random.randint(10**(length - 1), (10**length) - 1))
-
-
-def _ensure_otp_fields_present(doc):
-    if not doc.custom_otp_code:
-        raise ValidationError(_("No OTP has been generated for this Delivery Note."))
-
-    if not doc.custom_user_otp:
-        raise ValidationError(_("Please enter the OTP to close this Delivery Note."))
-
-
-def _validate_otp_match(doc):
-    if doc.custom_user_otp != doc.custom_otp_code:
-        raise ValidationError(_("Invalid OTP. Cannot close this Delivery Note."))
 
 
 # Optional (stub): sending OTP via email or SMS
@@ -82,55 +48,50 @@ def _send_otp(customer_name, otp):
 
 
 
-class DeliveryNoteCloser:
-    def __init__(self, name: str, otp: str):
-        self.name = name
-        self.otp = otp
-        self.doc = self._get_doc()
-
-    def _get_doc(self):
-        try:
-            return frappe.get_doc("Delivery Note", self.name)
-        except frappe.DoesNotExistError:
-            raise ValidationError(_("Delivery Note not found"))
-
-    def validate_status(self):
-        if self.doc.docstatus != 1:
-            raise ValidationError(_("Only submitted Delivery Notes can be closed"))
-
-        if self.doc.status == "Closed":
-            raise ValidationError(_("Delivery Note is already closed"))
-
-    def validate_otp(self):
-        stored_otp = self.doc.custom_otp_code
-        if not stored_otp:
-            raise ValidationError(_("OTP is not generated for this Delivery Note"))
-
-        if self.otp != stored_otp:
-            raise ValidationError(_("Incorrect OTP"))
-
-    def close(self):
-        self.doc.custom_user_otp = self.otp
-        self.doc.custom_otp_verified = 1
-        self.doc.status = "Closed"
-        self.doc.save()
-
-    def execute(self):
-        self.validate_status()
-        self.validate_otp()
-        self.close()
-        return {
-            "message": _("Delivery Note closed successfully"),
-            "delivery_note": self.doc.name,
-            "status": self.doc.status
-        }
-
-
 @frappe.whitelist()
 @jwt_required
 def close_delivery_note_with_otp(delivery_note_name: str, otp_input: str):
-    """API endpoint to close a Delivery Note using OTP (used by driver apps)."""
+    """Verify a delivery OTP for the rider's own job. Kept under its old name.
+
+    It no longer closes or changes the Delivery Note (SCOPE.md: delivery
+    execution never changes a submitted Delivery Note). On a match it
+    records an "OTP Verification" Delivery Event on the job.
+    """
+    from ledgerctrl.ledgerctrl import lifecycle as lc
+    from ledgerctrl.ledgerctrl.api.rider_api import _require_rider
+
     if not delivery_note_name or not otp_input:
         raise ValidationError(_("Both delivery note and OTP are required"))
 
-    return DeliveryNoteCloser(delivery_note_name, otp_input).execute()
+    rider = _require_rider()
+    employee = frappe.db.get_value("Rider Profile", rider, "employee")
+    job = frappe.db.get_value(
+        "Delivery Job",
+        {"delivery_note": delivery_note_name, "rider_profile": rider},
+        "name",
+    ) or (employee and frappe.db.get_value(
+        "Delivery Job", {"delivery_note": delivery_note_name, "driver": employee}, "name"
+    ))
+    if not job:
+        frappe.throw(_("Not authorized for this delivery"), frappe.PermissionError)
+
+    stored = (
+        frappe.db.get_value("Delivery Note", delivery_note_name, "custom_otp_code")
+        if _otp_fields_available() else None
+    )
+    if not stored:
+        raise ValidationError(_("No OTP has been generated for this Delivery Note"))
+    if str(otp_input).strip() != str(stored):
+        raise ValidationError(_("Incorrect OTP"))
+
+    frappe.get_doc({
+        "doctype": "Delivery Event",
+        "delivery_job": job,
+        "event_type": "OTP Verification",
+        "timestamp": frappe.utils.now_datetime(),
+        "created_by": frappe.session.user,
+        "actor_role": lc.RIDER,
+        "notes": f"OTP verified for {delivery_note_name}",
+        "created_via": "Mobile App",
+    }).insert(ignore_permissions=True)
+    return {"ok": True, "verified": True, "delivery_job": job, "delivery_note": delivery_note_name}

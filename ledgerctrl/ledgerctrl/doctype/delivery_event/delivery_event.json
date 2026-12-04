@@ -12,6 +12,8 @@
   "column_break_basic",
   "timestamp",
   "created_by",
+  "actor_role",
+  "action",
   "section_break_status",
   "old_status",
   "new_status",
@@ -24,6 +26,8 @@
   "location_accuracy",
   "section_break_metadata",
   "created_via",
+  "client_event_id",
+  "device_time",
   "customer_notified",
   "notification_method",
   "attachment"
@@ -51,7 +55,7 @@
    "fieldname": "event_type",
    "fieldtype": "Select",
    "label": "Event Type",
-   "options": "Status Change\nAssignment\nReassignment\nArrival\nDeparture\nDelivery Attempt\nDelivery Success\nDelivery Failed\nDelay\nException\nCustom",
+   "options": "Status Change\nAssignment\nReassignment\nArrival\nDeparture\nDelivery Attempt\nDelivery Success\nDelivery Failed\nDelay\nException\nOTP Verification\nCustom",
    "reqd": 1
   },
   {
@@ -69,6 +73,17 @@
    "fieldtype": "Link",
    "label": "Created By",
    "options": "User"
+  },
+  {
+   "fieldname": "actor_role",
+   "fieldtype": "Select",
+   "label": "Actor Role",
+   "options": "\nRider\nDispatcher\nManager\nSystem"
+  },
+  {
+   "fieldname": "action",
+   "fieldtype": "Data",
+   "label": "Action"
   },
   {
    "fieldname": "section_break_status",
@@ -133,6 +148,20 @@
    "options": "Mobile App\nAPI\nManual\nSystem"
   },
   {
+   "fieldname": "client_event_id",
+   "fieldtype": "Data",
+   "label": "Client Event ID",
+   "unique": 1,
+   "no_copy": 1,
+   "description": "Idempotency key sent by the rider app; the same ID is applied only once."
+  },
+  {
+   "fieldname": "device_time",
+   "fieldtype": "Datetime",
+   "label": "Device Time",
+   "description": "Time on the rider's device when the action happened (server time is in Timestamp)."
+  },
+  {
    "default": "0",
    "fieldname": "customer_notified",
    "fieldtype": "Check",
@@ -157,7 +186,7 @@
    "link_fieldname": "delivery_job"
   }
  ],
- "modified": "2024-01-01 00:00:00.000000",
+ "modified": "2026-12-04 10:04:23.000000",
  "modified_by": "Administrator",
  "module": "Ledgerctrl",
  "name": "Delivery Event",

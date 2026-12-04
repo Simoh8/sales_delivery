@@ -2,8 +2,9 @@ import frappe
 from frappe import _
 from frappe.utils import now_datetime, nowdate, get_datetime
 from ledgerctrl.ledgerctrl.api.decorators import jwt_required
+from ledgerctrl.ledgerctrl import lifecycle as lc
 
-ACTIVE_JOB_STATUSES = ["Pending", "Dispatched", "Accepted", "En Route", "Arrived", "In Progress"]
+ACTIVE_JOB_STATUSES = lc.ACTIVE_STATUSES
 
 
 def _get_rider_profile():
@@ -65,11 +66,11 @@ def set_availability(status, lat=None, lng=None, notes=None):
         RiderAvailability,
     )
 
-    # Riders cannot mark themselves Available while they have active jobs
+    # Riders cannot mark themselves Available while carrying goods
     if status == "Available":
         active = frappe.db.count(
             "Delivery Job",
-            {"rider_profile": rider, "status": ["in", ACTIVE_JOB_STATUSES]},
+            {"rider_profile": rider, "status": ["in", lc.ON_ROAD_STATUSES + [lc.FAILED]]},
         )
         if active:
             frappe.throw(
@@ -85,8 +86,30 @@ def set_availability(status, lat=None, lng=None, notes=None):
 @frappe.whitelist()
 @jwt_required
 def update_location(lat, lng, accuracy=None, speed=None, delivery_job=None):
-    """Update rider's last known location and optionally log GPS."""
+    """Update the rider's last known location.
+
+    With delivery_job, also writes a GPS Log for it. The job must be the
+    rider's own (else 403) and Out for Delivery or Arrived (else 409).
+    Without delivery_job, only Rider Availability's last location changes.
+    """
     rider = _require_rider()
+    job = None
+    if delivery_job:
+        job = frappe.db.get_value(
+            "Delivery Job", delivery_job,
+            ["name", "status", "rider_profile", "driver", "vehicle"], as_dict=True,
+        )
+        if not job:
+            frappe.throw(_("Delivery Job {0} not found").format(delivery_job), frappe.DoesNotExistError)
+        if not lc.rider_owns_job(job, rider):
+            frappe.throw(_("Not authorized for this delivery"), frappe.PermissionError)
+        if job.status not in lc.ON_ROAD_STATUSES:
+            frappe.throw(
+                _("GPS is only recorded while a delivery is Out for Delivery or Arrived (this one is {0})")
+                .format(job.status),
+                lc.InvalidTransitionError,
+            )
+
     from ledgerctrl.ledgerctrl.doctype.rider_availability.rider_availability import (
         RiderAvailability,
     )
@@ -104,26 +127,86 @@ def update_location(lat, lng, accuracy=None, speed=None, delivery_job=None):
             update_modified=False,
         )
 
-    # If a delivery job is active, also write a GPS Log
-    job = delivery_job or status["current_delivery_job"]
     if job:
-        try:
-            frappe.get_doc(
-                {
-                    "doctype": "GPS Log",
-                    "delivery_job": job,
-                    "latitude": lat,
-                    "longitude": lng,
-                    "accuracy": accuracy,
-                    "speed": speed,
-                    "timestamp": now_datetime(),
-                    "created_via": "Mobile App",
-                }
-            ).insert(ignore_permissions=True)
-        except Exception:
-            frappe.log_error(frappe.get_traceback(), "GPS log insert failed")
+        frappe.get_doc(
+            {
+                "doctype": "GPS Log",
+                "delivery_job": job.name,
+                "driver": job.driver,
+                "vehicle": job.vehicle,
+                "latitude": lat,
+                "longitude": lng,
+                "location_accuracy": accuracy,
+                "speed": speed,
+                "timestamp": now_datetime(),
+                "created_via": "Mobile App",
+            }
+        ).insert(ignore_permissions=True)
 
-    return {"success_key": 1}
+    return {"success_key": 1, "gps_logged": bool(job)}
+
+
+def apply_rider_action(delivery_job, action, client_event_id, device_time=None,
+                       lat=None, lng=None, reason=None, notes=None):
+    """Apply a rider app action to the rider's own job (no JWT handling).
+
+    Returns {ok, job, event_id, duplicate}. Raises lc.InvalidTransitionError
+    (409) when the action isn't allowed in the job's state.
+    """
+    if action not in lc.RIDER_ACTIONS:
+        frappe.throw(_("Unknown action {0}. Use one of: {1}").format(action, ", ".join(lc.RIDER_ACTIONS)))
+    if not client_event_id:
+        frappe.throw(_("client_event_id is required"))
+    rider = _require_rider()
+    new_status = lc.RIDER_ACTIONS[action]
+
+    # A replay is answered from the original event, even after a reject has
+    # removed the rider from the job.
+    existing = lc.find_event(client_event_id)
+    if existing:
+        if (existing.delivery_job != delivery_job or existing.new_status != new_status
+                or existing.created_by != frappe.session.user):
+            frappe.throw(
+                _("client_event_id {0} was already used for a different action").format(client_event_id),
+                lc.InvalidTransitionError,
+            )
+        return {"ok": True, "job": lc.job_summary(delivery_job), "event_id": existing.name,
+                "duplicate": True}
+
+    job = frappe.get_doc("Delivery Job", delivery_job)
+    if not lc.rider_owns_job(job, rider):
+        frappe.throw(_("Not authorized for this delivery"), frappe.PermissionError)
+
+    result = job.transition(
+        new_status, actor_role=lc.RIDER, reason=reason, notes=notes,
+        client_event_id=client_event_id, device_time=device_time,
+        lat=lat, lng=lng, action=action,
+    )
+    return {"ok": True, "job": lc.job_summary(job), "event_id": result.event,
+            "duplicate": result.duplicate}
+
+
+@frappe.whitelist()
+@jwt_required
+def submit_job_event(delivery_job, action, client_event_id, device_time=None,
+                     lat=None, lng=None, reason=None, notes=None):
+    """Rider app lifecycle action: accept, reject, start, arrive, fail or return.
+
+    Idempotent per client_event_id. Response:
+      200 {ok: true, job: {name, status, timestamps}, event_id, duplicate}
+      409 {ok: false, error: "invalid_transition", message, job}
+    Another rider's job gets 403; a missing reason is a validation error.
+    """
+    try:
+        return apply_rider_action(
+            delivery_job, action, client_event_id, device_time=device_time,
+            lat=lat, lng=lng, reason=reason, notes=notes,
+        )
+    except lc.InvalidTransitionError as e:
+        frappe.clear_messages()
+        frappe.local.response.http_status_code = 409
+        return {"ok": False, "error": "invalid_transition", "message": str(e),
+                "job": lc.job_summary(delivery_job)}
 
 
 @frappe.whitelist()
