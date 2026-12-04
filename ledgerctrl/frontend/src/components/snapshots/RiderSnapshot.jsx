@@ -194,9 +194,9 @@ function OverviewTab({ snap, live, onExpandMap }) {
           <SectionTitle>Today</SectionTitle>
           <div className="grid grid-cols-4 gap-2">
             <MiniStat label="Assigned" value={snap.today.total} />
-            <MiniStat label="Completed" value={snap.today.completed} tone="emerald" />
+            <MiniStat label="Delivered" value={snap.today.completed} tone="emerald" />
             <MiniStat label="Failed" value={snap.today.failed} tone="rose" />
-            <MiniStat label="Pending" value={snap.today.pending} tone="sky" />
+            <MiniStat label="Active" value={snap.today.pending} tone="sky" />
           </div>
         </div>
 
@@ -348,7 +348,7 @@ function PerformanceTab({ perf, period, setPeriod }) {
         <>
           <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
             <KpiCard label="Total deliveries" value={d.total_assigned ?? 0} />
-            <KpiCard label="Completed" value={d.completed ?? 0} />
+            <KpiCard label="Delivered" value={d.completed ?? 0} />
             <KpiCard label="Failed" value={d.failed ?? 0} />
             <KpiCard label="Success rate" value={`${fmtNum(d.completion_rate, 1)}%`} />
             <KpiCard label="First-attempt success" value={`${fmtNum(d.first_attempt_success_rate, 1)}%`} />
@@ -501,7 +501,7 @@ function AssignDialog({ rider, riderName, onClose }) {
     services.availableRiders().then(r => setRiders(r.riders || [])).catch(() => setRiders([]))
     services.listDoctype({
       doctype: 'Delivery Job',
-      filters: { status: ['in', ['Pending', 'Dispatched']], rider_profile: ['is', 'not set'], driver: ['is', 'not set'] },
+      filters: { status: 'Pending Dispatch', rider_profile: ['is', 'not set'], driver: ['is', 'not set'] },
       fields: 'name,customer_name,status,priority,scheduled_date',
       orderBy: 'scheduled_date asc', limit: 100,
     }).then(r => setJobs(r.data || [])).catch(() => setJobs([]))

@@ -90,7 +90,7 @@ export default function CommandCenter() {
         <KpiCard label="Busy" value={k.busy_riders ?? '—'} />
         <KpiCard label="Offline" value={k.offline_riders ?? '—'} />
         <KpiCard label="Active deliveries" value={k.active_deliveries ?? '—'} delta={deltas.active_deliveries} />
-        <KpiCard label="Completed" value={k.completed_deliveries ?? '—'} delta={deltas.completed_deliveries} />
+        <KpiCard label="Delivered" value={k.completed_deliveries ?? '—'} delta={deltas.completed_deliveries} />
         <KpiCard label="Delayed" value={k.delayed_deliveries ?? '—'} />
         <KpiCard label="Failed" value={k.failed_deliveries ?? '—'} delta={deltas.failed_deliveries} />
         <KpiCard label="Active vehicles" value={k.active_vehicles ?? '—'} />

@@ -1,14 +1,33 @@
 // Shared status → color maps and badge helpers.
 
+// Retail delivery lifecycle (SCOPE.md), in lifecycle order.
+export const JOB_STATUSES = [
+  'Pending Dispatch', 'Assigned', 'Accepted', 'Out for Delivery', 'Arrived',
+  'Delivered', 'Partially Delivered', 'Failed', 'Returned', 'Cancelled',
+]
+export const TERMINAL_JOB_STATUSES = ['Delivered', 'Partially Delivered', 'Returned', 'Cancelled']
+export const DELIVERED_JOB_STATUSES = ['Delivered', 'Partially Delivered']
+// Delivery Run (DocType: Delivery Batch)
+export const RUN_STATUSES = ['Draft', 'Assigned', 'In Progress', 'Completed', 'Cancelled']
+
 export const JOB_STATUS_COLORS = {
-  Pending: 'bg-slate-100 text-slate-700 border-slate-200',
-  Dispatched: 'bg-sky-50 text-sky-700 border-sky-200',
+  'Pending Dispatch': 'bg-slate-100 text-slate-700 border-slate-200',
+  Assigned: 'bg-sky-50 text-sky-700 border-sky-200',
   Accepted: 'bg-indigo-50 text-indigo-700 border-indigo-200',
-  'En Route': 'bg-blue-50 text-blue-700 border-blue-200',
+  'Out for Delivery': 'bg-blue-50 text-blue-700 border-blue-200',
   Arrived: 'bg-cyan-50 text-cyan-700 border-cyan-200',
-  'In Progress': 'bg-teal-50 text-teal-700 border-teal-200',
-  Completed: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  Delivered: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  'Partially Delivered': 'bg-lime-50 text-lime-700 border-lime-200',
   Failed: 'bg-rose-50 text-rose-700 border-rose-200',
+  Returned: 'bg-amber-50 text-amber-700 border-amber-200',
+  Cancelled: 'bg-slate-100 text-slate-500 border-slate-200',
+}
+
+export const RUN_STATUS_COLORS = {
+  Draft: 'bg-slate-100 text-slate-700 border-slate-200',
+  Assigned: 'bg-sky-50 text-sky-700 border-sky-200',
+  'In Progress': 'bg-blue-50 text-blue-700 border-blue-200',
+  Completed: 'bg-emerald-50 text-emerald-700 border-emerald-200',
   Cancelled: 'bg-slate-100 text-slate-500 border-slate-200',
 }
 
@@ -47,6 +66,7 @@ export const SLA_COLORS = {
 }
 
 export function jobStatusColor(s) { return JOB_STATUS_COLORS[s] || 'bg-slate-100 text-slate-600 border-slate-200' }
+export function runStatusColor(s) { return RUN_STATUS_COLORS[s] || 'bg-slate-100 text-slate-600 border-slate-200' }
 export function riderStatusColor(s) { return RIDER_STATUS_COLORS[s] || 'bg-slate-400' }
 export function availabilityColor(s) { return AVAILABILITY_COLORS[s] || AVAILABILITY_COLORS.Offline }
 export function priorityColor(s) { return PRIORITY_COLORS[s] || 'text-slate-700' }

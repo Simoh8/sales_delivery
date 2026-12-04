@@ -57,7 +57,7 @@ function deliveryIcon(d) {
       width:26px;height:26px;border-radius:8px;background:${bg};color:#fff;
       border:2px solid #fff;display:flex;align-items:center;justify-content:center;
       font-size:11px;font-weight:800;box-shadow:0 1px 4px rgba(0,0,0,.35);">
-      ${d.status === 'Completed' ? '✓' : '📦'}
+      ${d.status === 'Delivered' || d.status === 'Partially Delivered' ? '✓' : '📦'}
     </div>`,
     iconSize: [26, 26],
     iconAnchor: [13, 13],

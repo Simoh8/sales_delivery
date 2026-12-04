@@ -42,7 +42,7 @@ export default function RiderPerformance() {
                 { key: 'rank', label: '#', render: (r, i) => <span className="font-bold text-slate-400">{i + 1}</span>, className: 'w-10' },
                 { key: 'rider_name', label: 'Rider', render: r => <span className="font-medium">{r.rider_name || r.rider}</span> },
                 { key: 'total_assigned', label: 'Assigned', className: 'text-right' },
-                { key: 'completed', label: 'Completed', className: 'text-right' },
+                { key: 'completed', label: 'Delivered', className: 'text-right' },
                 { key: 'failed', label: 'Failed', className: 'text-right' },
                 { key: 'completion_rate', label: 'Rate', render: r => pct(r.completion_rate), className: 'text-right' },
                 { key: 'first_attempt_success_rate', label: '1st try', render: r => pct(r.first_attempt_success_rate), className: 'text-right' },

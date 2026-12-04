@@ -7,7 +7,7 @@ import { useAuth } from '../../context/AuthContext'
 import {
   fmtDate, fmtDateTime, fmtTime, fmtRelative, fmtMoney, fmtNum, fmtDuration,
 } from '../../lib/format'
-import { jobStatusColor, slaColor, priorityColor } from '../../lib/status'
+import { jobStatusColor, slaColor, priorityColor, TERMINAL_JOB_STATUSES } from '../../lib/status'
 import { Package, MapPin, User, Truck, Route as RouteIcon, Camera, FileCheck } from 'lucide-react'
 
 export default function DeliverySnapshot({ open, jobName, onClose }) {
@@ -20,7 +20,7 @@ export default function DeliverySnapshot({ open, jobName, onClose }) {
   const [reassignOpen, setReassignOpen] = useState(false)
 
   const canManage = hasRole('Delivery Manager', 'Delivery Dispatcher', 'Delivery Supervisor', 'System Manager', 'Fleet Manager')
-  const isTerminal = snap?.job?.status === 'Completed' || snap?.job?.status === 'Cancelled' || snap?.job?.status === 'Failed'
+  const isTerminal = TERMINAL_JOB_STATUSES.includes(snap?.job?.status) || snap?.job?.status === 'Failed'
 
   useEffect(() => {
     if (!open || !jobName) return
@@ -77,11 +77,14 @@ export default function DeliverySnapshot({ open, jobName, onClose }) {
             {/* timeline strip */}
             <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-[11px] text-slate-500">
               <span>Scheduled: {fmtDate(j.scheduled_date)} {fmtTime(j.scheduled_time)}</span>
-              <span>Dispatched: {fmtDateTime(j.dispatched_at)}</span>
+              <span>Assigned: {fmtDateTime(j.dispatched_at)}</span>
               <span>Accepted: {fmtDateTime(j.accepted_at)}</span>
-              <span>En route: {fmtDateTime(j.en_route_at)}</span>
+              <span>Out for delivery: {fmtDateTime(j.en_route_at)}</span>
               <span>Arrived: {fmtDateTime(j.arrived_at)}</span>
-              <span>Completed: {fmtDateTime(j.completed_at || j.actual_delivery_time)}</span>
+              <span>Delivered: {fmtDateTime(j.completed_at || j.actual_delivery_time)}</span>
+              {j.failed_at && <span>Failed: {fmtDateTime(j.failed_at)}</span>}
+              {j.returned_at && <span>Returned: {fmtDateTime(j.returned_at)}</span>}
+              {j.cancelled_at && <span>Cancelled: {fmtDateTime(j.cancelled_at)}</span>}
               {(j.delay_minutes || 0) > 0 && <span className="font-medium text-rose-600">{j.delay_minutes}m delayed</span>}
             </div>
           </div>

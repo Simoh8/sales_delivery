@@ -1,7 +1,7 @@
 // Column + filter configs for the generic module list pages.
 // All field names verified against the LedgerCtrl/ERPNext DocType schemas.
 
-import { slaColor } from '../lib/status'
+import { slaColor, JOB_STATUSES, RUN_STATUSES, DELIVERED_JOB_STATUSES, JOB_STATUS_COLORS, RUN_STATUS_COLORS } from '../lib/status'
 import { Badge } from '../components/ui'
 
 const dt = (v) => v || '—'
@@ -13,7 +13,7 @@ export const PAGE_CONFIGS = {
     fields: 'name,customer,customer_name,status,priority,rider_profile,vehicle,scheduled_date,scheduled_delivery_end,delivery_zone,sla_status,grand_total,number_of_attempts,delay_minutes,company,branch',
     orderBy: 'scheduled_date desc, creation desc',
     filters: [
-      { key: 'status', label: 'Status', options: ['Pending', 'Dispatched', 'Accepted', 'En Route', 'Arrived', 'In Progress', 'Completed', 'Failed', 'Cancelled'] },
+      { key: 'status', label: 'Status', options: JOB_STATUSES },
       { key: 'priority', label: 'Priority', options: ['Low', 'Normal', 'High', 'Urgent'] },
       { key: 'delivery_zone', label: 'Zone', link: 'Delivery Zone', linkField: 'zone_name' },
     ],
@@ -37,7 +37,7 @@ export const PAGE_CONFIGS = {
     fields: 'name,batch_id,batch_date,assigned_rider,assigned_employee,assigned_vehicle,batch_status,total_jobs,completed_jobs,pending_jobs,failed_jobs,delivery_zone,company,branch,dispatch_time,completion_time',
     orderBy: 'batch_date desc, creation desc',
     filters: [
-      { key: 'batch_status', label: 'Status', options: ['Draft', 'Ready', 'Dispatched', 'In Progress', 'Completed', 'Cancelled'] },
+      { key: 'batch_status', label: 'Status', options: RUN_STATUSES },
       { key: 'assigned_rider', label: 'Rider', link: 'Rider Profile', linkField: 'rider_name' },
     ],
     columns: [
@@ -45,11 +45,11 @@ export const PAGE_CONFIGS = {
       { key: 'batch_date', label: 'Date', render: r => fmtD(r.batch_date) },
       { key: 'assigned_rider', label: 'Rider' },
       { key: 'assigned_vehicle', label: 'Vehicle' },
-      { key: 'batch_status', label: 'Status', render: r => <StatusBadge v={r.batch_status} /> },
+      { key: 'batch_status', label: 'Status', render: r => <StatusBadge v={r.batch_status} kind="run" /> },
       { key: 'total_jobs', label: 'Jobs', className: 'text-right' },
       { key: 'completed_jobs', label: 'Done', className: 'text-right' },
       { key: 'failed_jobs', label: 'Failed', className: 'text-right' },
-      { key: 'dispatch_time', label: 'Dispatched', render: r => fmtDT(r.dispatch_time) },
+      { key: 'dispatch_time', label: 'Assigned', render: r => fmtDT(r.dispatch_time) },
     ],
   },
   trips: {
@@ -287,7 +287,7 @@ export const PAGE_CONFIGS = {
     fields: 'name,customer_name,status,scheduled_date,rider_profile,vehicle,customer_delivery_charge,actual_delivery_cost,delivery_revenue,cod_expected,cod_collected,grand_total,payment_status',
     orderBy: 'scheduled_date desc, creation desc',
     filters: [
-      { key: 'status', label: 'Status', options: ['Pending', 'Dispatched', 'Accepted', 'En Route', 'Arrived', 'In Progress', 'Completed', 'Failed', 'Cancelled'] },
+      { key: 'status', label: 'Status', options: JOB_STATUSES },
     ],
     columns: [
       { key: 'name', label: 'Job', render: r => <span className="font-mono text-xs font-medium">{r.name}</span> },
@@ -307,7 +307,7 @@ export const PAGE_CONFIGS = {
     fields: 'name,customer_name,status,scheduled_date,rider_profile,vehicle,customer_delivery_charge,actual_delivery_cost,delivery_revenue,grand_total,payment_status,delivery_zone',
     orderBy: 'scheduled_date desc, creation desc',
     filters: [
-      { key: 'status', label: 'Status', options: ['Completed', 'Failed', 'Cancelled', 'In Progress', 'Pending'] },
+      { key: 'status', label: 'Status', options: [...DELIVERED_JOB_STATUSES, 'Failed', 'Returned', 'Cancelled', 'Pending Dispatch'] },
     ],
     columns: [
       { key: 'name', label: 'Job', render: r => <span className="font-mono text-xs font-medium">{r.name}</span> },
@@ -372,13 +372,8 @@ function Margin({ value }) {
 function StatusBadge({ v, kind }) {
   if (!v) return <span className="text-slate-400">—</span>
   const map = {
-    job: {
-      Pending: 'border-slate-200 bg-slate-50 text-slate-600', Dispatched: 'border-sky-200 bg-sky-50 text-sky-700',
-      Accepted: 'border-indigo-200 bg-indigo-50 text-indigo-700', 'En Route': 'border-blue-200 bg-blue-50 text-blue-700',
-      Arrived: 'border-cyan-200 bg-cyan-50 text-cyan-700', 'In Progress': 'border-teal-200 bg-teal-50 text-teal-700',
-      Completed: 'border-emerald-200 bg-emerald-50 text-emerald-700', Failed: 'border-rose-200 bg-rose-50 text-rose-700',
-      Cancelled: 'border-slate-200 bg-slate-100 text-slate-500',
-    },
+    job: JOB_STATUS_COLORS,
+    run: RUN_STATUS_COLORS,
     attempt: {
       Successful: 'border-emerald-200 bg-emerald-50 text-emerald-700',
       Failed: 'border-rose-200 bg-rose-50 text-rose-700',
