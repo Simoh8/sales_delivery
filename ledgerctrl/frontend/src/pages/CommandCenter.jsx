@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { services } from '../lib/services'
-import { useFilters } from '../context/FiltersContext'
+import { useFilters, useSyncReporter } from '../context/FiltersContext'
 import LiveMap from '../components/map/LiveMap'
 import RiderSnapshot from '../components/snapshots/RiderSnapshot'
 import DeliverySnapshot from '../components/snapshots/DeliverySnapshot'
@@ -12,6 +12,7 @@ const POLL_MS = 20000
 
 export default function CommandCenter() {
   const { from, to, company, branch, refreshTick } = useFilters()
+  const { markSynced, markSyncFailed } = useSyncReporter()
   const [summary, setSummary] = useState(null)
   const [live, setLive] = useState(null)
   const [deliveries, setDeliveries] = useState([])
@@ -36,12 +37,14 @@ export default function CommandCenter() {
       setDeliveries(d.deliveries || [])
       setError(null)
       setLastSync(new Date())
+      markSynced()
       if (initial) setLoading(false)
     } catch (e) {
       setError(e)
+      markSyncFailed(e)
       if (initial) setLoading(false)
     }
-  }, [from, to, company, branch])
+  }, [from, to, company, branch, markSynced, markSyncFailed])
 
   useEffect(() => {
     setLoading(true)
@@ -54,11 +57,12 @@ export default function CommandCenter() {
       try {
         const [l, d] = await Promise.all([services.liveRiders(), services.activeDeliveries()])
         setLive(l); setDeliveries(d.deliveries || []); setLastSync(new Date())
-      } catch { /* keep stale data, show warning via lastSync age */ }
+        markSynced()
+      } catch (e) { markSyncFailed(e) /* keep the last data; header shows the failure */ }
     }
     timer.current = setInterval(poll, POLL_MS)
     return () => clearInterval(timer.current)
-  }, [])
+  }, [markSynced, markSyncFailed])
 
   useEffect(() => {
     services.listDoctype({
@@ -88,7 +92,7 @@ export default function CommandCenter() {
         <KpiCard label="Total riders" value={k.total_riders ?? '—'} hint={`${k.riders_with_location ?? 0} with location`} />
         <KpiCard label="Available" value={k.available_riders ?? '—'} />
         <KpiCard label="Busy" value={k.busy_riders ?? '—'} />
-        <KpiCard label="Offline" value={k.offline_riders ?? '—'} />
+        <KpiCard label="Off duty / On break" value={k.offline_riders ?? '—'} />
         <KpiCard label="Active deliveries" value={k.active_deliveries ?? '—'} delta={deltas.active_deliveries} />
         <KpiCard label="Delivered" value={k.completed_deliveries ?? '—'} delta={deltas.completed_deliveries} />
         <KpiCard label="Delayed" value={k.delayed_deliveries ?? '—'} />

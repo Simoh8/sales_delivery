@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback } from 'react'
 import { services } from '../lib/services'
-import { useFilters } from '../context/FiltersContext'
+import { useFilters, useSyncReporter } from '../context/FiltersContext'
 import LiveMap from '../components/map/LiveMap'
 import RiderSnapshot from '../components/snapshots/RiderSnapshot'
 import DeliverySnapshot from '../components/snapshots/DeliverySnapshot'
@@ -10,6 +10,7 @@ import { fmtRelative } from '../lib/format'
 
 export default function LiveMapPage() {
   const { refreshTick } = useFilters()
+  const { markSynced, markSyncFailed } = useSyncReporter()
   const [live, setLive] = useState(null)
   const [deliveries, setDeliveries] = useState([])
   const [zones, setZones] = useState([])
@@ -22,9 +23,10 @@ export default function LiveMapPage() {
     try {
       const [l, d] = await Promise.all([services.liveRiders(), services.activeDeliveries()])
       setLive(l); setDeliveries(d.deliveries || []); setLastSync(new Date()); setError(null)
-    } catch (e) { setError(e) }
+      markSynced()
+    } catch (e) { setError(e); markSyncFailed(e) }
     finally { setLoading(false) }
-  }, [])
+  }, [markSynced, markSyncFailed])
 
   useEffect(() => { load() }, [load, refreshTick])
   useEffect(() => {

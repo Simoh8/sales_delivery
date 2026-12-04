@@ -38,7 +38,6 @@ export const RIDER_STATUS_COLORS = {
   'On Break': 'bg-violet-500',
   Offline: 'bg-slate-400',
   Delayed: 'bg-rose-500',
-  Stale: 'bg-orange-500',
   Unavailable: 'bg-slate-500',
 }
 
@@ -68,6 +67,17 @@ export const SLA_COLORS = {
 export function jobStatusColor(s) { return JOB_STATUS_COLORS[s] || 'bg-slate-100 text-slate-600 border-slate-200' }
 export function runStatusColor(s) { return RUN_STATUS_COLORS[s] || 'bg-slate-100 text-slate-600 border-slate-200' }
 export function riderStatusColor(s) { return RIDER_STATUS_COLORS[s] || 'bg-slate-400' }
+// Availability a dispatcher can set (Busy comes only from the lifecycle).
+export const MANUAL_AVAILABILITY = [
+  { value: 'Available', label: 'Available' },
+  { value: 'On Break', label: 'On Break' },
+  { value: 'Offline', label: 'Off duty' },
+]
+// Offline is shown as "Off duty"; a rider with no record is Offline too.
+export function availabilityLabel(s) {
+  if (!s || s === 'Offline') return 'Off duty'
+  return s
+}
 export function availabilityColor(s) { return AVAILABILITY_COLORS[s] || AVAILABILITY_COLORS.Offline }
 export function priorityColor(s) { return PRIORITY_COLORS[s] || 'text-slate-700' }
 export function slaColor(s) { return SLA_COLORS[s] || 'text-slate-500' }

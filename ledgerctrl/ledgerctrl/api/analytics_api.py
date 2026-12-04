@@ -512,19 +512,21 @@ def geographic_analytics(frm=None, to=None, **filters):
         )
 
     # Rider live locations from latest availability records
-    riders = frappe.db.sql(
-        """
-        SELECT ra.rider, rp.rider_name, ra.last_location_latitude lat,
-               ra.last_location_longitude lng, ra.last_updated, ra.availability_status
-        FROM `tabRider Availability` ra
-        LEFT JOIN `tabRider Profile` rp ON rp.name = ra.rider
-        WHERE ra.last_location_latitude IS NOT NULL
-          AND ra.name IN (
-              SELECT MAX(name) FROM `tabRider Availability` GROUP BY rider
-          )
-        """,
-        as_dict=True,
+    from ledgerctrl.ledgerctrl.doctype.rider_availability.rider_availability import (
+        current_availability_map,
     )
+
+    current = current_availability_map()
+    names = dict(frappe.get_all(
+        "Rider Profile", filters={"name": ["in", list(current) or [""]]},
+        fields=["name", "rider_name"], as_list=True,
+    ))
+    riders = [
+        {"rider": r.rider, "rider_name": names.get(r.rider), "lat": r.last_location_latitude,
+         "lng": r.last_location_longitude, "last_updated": r.last_updated,
+         "availability_status": r.availability_status}
+        for r in current.values() if r.last_location_latitude is not None
+    ]
 
     # Hotspots: grid cells with most completed deliveries
     hotspots = frappe.db.sql(

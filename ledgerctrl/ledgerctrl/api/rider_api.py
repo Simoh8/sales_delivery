@@ -1,10 +1,64 @@
+from functools import wraps
+
 import frappe
 from frappe import _
 from frappe.utils import now_datetime, nowdate, get_datetime
 from ledgerctrl.ledgerctrl.api.decorators import jwt_required
 from ledgerctrl.ledgerctrl import lifecycle as lc
+from ledgerctrl.ledgerctrl.doctype.rider_availability import rider_availability as ra
 
 ACTIVE_JOB_STATUSES = lc.ACTIVE_STATUSES
+
+
+def _error(http_status, error, message, **extra):
+    """Standard rider-app error: HTTP status + {ok: false, error, message, ...}."""
+    frappe.clear_messages()
+    frappe.local.response.http_status_code = http_status
+    return {"ok": False, "error": error, "message": message, **extra}
+
+
+def rider_endpoint(fn):
+    """Turn errors into the standard rider-app error bodies (docs/rider_api_contract.md).
+
+    403 forbidden, 404 not_found, 409 on_delivery / invalid_transition /
+    event_id_conflict, 422 validation_error. Anything else is left to Frappe (500).
+    Writes made before the error are rolled back to a savepoint, because a
+    returned error body is otherwise committed like a success.
+    """
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        savepoint = "rider_endpoint"
+        frappe.db.savepoint(savepoint)
+        try:
+            return fn(*args, **kwargs)
+        except Exception as e:
+            body = _error_body(e, kwargs)
+            if body is None:
+                raise
+            try:
+                frappe.db.rollback(save_point=savepoint)
+            except Exception:
+                pass  # the endpoint committed; nothing left to undo
+            status, error, message, extra = body
+            return _error(status, error, message, **extra)
+    return wrapper
+
+
+def _error_body(e, kwargs):
+    """(http status, error, message, extra fields) for a known error, else None."""
+    if isinstance(e, frappe.PermissionError):
+        return 403, "forbidden", str(e) or _("Not permitted"), {}
+    if isinstance(e, frappe.DoesNotExistError):
+        return 404, "not_found", str(e) or _("Not found"), {}
+    if isinstance(e, ra.OnDeliveryError):
+        return 409, "on_delivery", str(e), {"jobs": e.jobs}
+    if isinstance(e, lc.InvalidTransitionError):
+        job = kwargs.get("delivery_job")
+        return 409, getattr(e, "error_code", "invalid_transition"), str(e), \
+            {"job": lc.job_summary(job) if job else None}
+    if isinstance(e, frappe.ValidationError):
+        return 422, "validation_error", str(e), {}
+    return None
 
 
 def _get_rider_profile():
@@ -42,49 +96,52 @@ def get_my_profile():
     }
 
 
-@frappe.whitelist()
-@jwt_required
-def get_availability():
-    rider = _require_rider()
-    from ledgerctrl.ledgerctrl.doctype.rider_availability.rider_availability import (
-        RiderAvailability,
-    )
-
-    status = RiderAvailability.get_current_status(rider)
-    return {"success_key": 1, "data": status}
-
-
-@frappe.whitelist()
-@jwt_required
-def set_availability(status, lat=None, lng=None, notes=None):
-    rider = _require_rider()
-    valid = ["Available", "Busy", "On Break", "Offline", "Unavailable"]
-    if status not in valid:
-        frappe.throw(_("Invalid availability status"))
-
-    from ledgerctrl.ledgerctrl.doctype.rider_availability.rider_availability import (
-        RiderAvailability,
-    )
-
-    # Riders cannot mark themselves Available while carrying goods
-    if status == "Available":
-        active = frappe.db.count(
-            "Delivery Job",
-            {"rider_profile": rider, "status": ["in", lc.ON_ROAD_STATUSES + [lc.FAILED]]},
+def _availability_payload(rider):
+    current = ra.RiderAvailability.get_current_status(rider)
+    gps = None
+    employee = frappe.db.get_value("Rider Profile", rider, "employee")
+    if employee:
+        gps = frappe.db.get_value(
+            "GPS Log", {"driver": employee}, ["timestamp"], as_dict=True, order_by="timestamp desc",
         )
-        if active:
-            frappe.throw(
-                _("Cannot go Available while {0} active deliveries exist").format(active)
-            )
-
-    avail_id = RiderAvailability.set_status(
-        rider, status, lat=lat, lng=lng, notes=notes
-    )
-    return {"success_key": 1, "availability_id": avail_id, "status": status}
+    seen = ra.last_seen(current, gps)
+    return {
+        "status": current["status"],
+        "last_updated": str(current["last_updated"]) if current["last_updated"] else None,
+        "last_seen": str(seen) if seen else None,
+        "current_delivery_job": current["current_delivery_job"],
+    }
 
 
 @frappe.whitelist()
 @jwt_required
+@rider_endpoint
+def get_availability():
+    """The rider's availability. No record means Offline (off duty)."""
+    rider = _require_rider()
+    return {"success_key": 1, "ok": True, "data": _availability_payload(rider)}
+
+
+@frappe.whitelist()
+@jwt_required
+@rider_endpoint
+def set_availability(status=None, lat=None, lng=None, notes=None):
+    """Set Available, On Break or Offline (off duty).
+
+    Busy is set only by the lifecycle. While the rider holds a job that is
+    Out for Delivery, Arrived or Failed, every change (including to
+    Available) is refused with 409 on_delivery, listing those jobs.
+    """
+    rider = _require_rider()
+    if not status:
+        frappe.throw(_("status is required"))
+    ra.change_availability(rider, status, notes=notes, lat=lat, lng=lng)
+    return {"success_key": 1, "ok": True, "data": _availability_payload(rider)}
+
+
+@frappe.whitelist()
+@jwt_required
+@rider_endpoint
 def update_location(lat, lng, accuracy=None, speed=None, delivery_job=None):
     """Update the rider's last known location.
 
@@ -110,11 +167,7 @@ def update_location(lat, lng, accuracy=None, speed=None, delivery_job=None):
                 lc.InvalidTransitionError,
             )
 
-    from ledgerctrl.ledgerctrl.doctype.rider_availability.rider_availability import (
-        RiderAvailability,
-    )
-
-    status = RiderAvailability.get_current_status(rider)
+    status = ra.RiderAvailability.get_current_status(rider)
     if status["availability_id"]:
         frappe.db.set_value(
             "Rider Availability",
@@ -126,6 +179,10 @@ def update_location(lat, lng, accuracy=None, speed=None, delivery_job=None):
             },
             update_modified=False,
         )
+    else:
+        # No record yet: keep the location on an Offline record. A ping
+        # never makes a rider Available.
+        ra.RiderAvailability.set_status(rider, ra.OFFLINE, lat=lat, lng=lng, notes="Location update")
 
     if job:
         frappe.get_doc(

@@ -12,7 +12,7 @@ import { useNavigate } from 'react-router-dom'
 import {
   fmtDate, fmtDateTime, fmtRelative, fmtMoney, fmtNum, fmtDuration, initials, todayStr, daysAgo,
 } from '../../lib/format'
-import { jobStatusColor, availabilityColor, slaColor, priorityColor } from '../../lib/status'
+import { jobStatusColor, availabilityColor, availabilityLabel, slaColor, priorityColor } from '../../lib/status'
 
 const PERIODS = [
   { key: 'today', label: 'Today' },
@@ -93,8 +93,8 @@ export default function RiderSnapshot({ open, riderName, liveRider, onClose, onE
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="text-lg font-bold text-slate-900">{rider.rider_name || rider.employee}</h2>
-                  <Badge className={availabilityColor(live?.status || rider.employment_status)}>
-                    {live?.status || rider.employment_status}
+                  <Badge className={availabilityColor(live ? live.availability_status : rider.employment_status)}>
+                    {live ? availabilityLabel(live.availability_status) : rider.employment_status}
                   </Badge>
                   {live?.stale && <Badge className="border-orange-200 bg-orange-50 text-orange-600">Stale GPS</Badge>}
                 </div>
@@ -169,13 +169,13 @@ function OverviewTab({ snap, live, onExpandMap }) {
         <div>
           <SectionTitle>Live status</SectionTitle>
           <div className="grid grid-cols-2 gap-3 rounded-lg border border-slate-200 bg-white p-4 sm:grid-cols-3">
-            <Field label="Status"><Badge className={availabilityColor(st)}>{st}</Badge></Field>
+            <Field label="Status"><Badge className={availabilityColor(st)}>{availabilityLabel(st)}</Badge></Field>
             <Field label="Location">
               {live2?.latitude != null ? (
                 <span className="flex items-center gap-1 text-xs"><MapPin size={11} className="text-sky-500" />{fmtNum(live2.latitude, 5)}, {fmtNum(live2.longitude, 5)}</span>
               ) : 'No location'}
             </Field>
-            <Field label="Last update">{fmtRelative(live2?.last_updated)}{live2?.stale ? ' (stale)' : ''}</Field>
+            <Field label="Last seen">{fmtRelative(live2?.last_seen || live2?.last_updated)}{live2?.stale ? ' (stale)' : ''}</Field>
             <Field label="Speed">{live2?.speed != null ? `${fmtNum(live2.speed, 1)} km/h` : '—'}</Field>
             <Field label="GPS accuracy">{live2?.accuracy != null ? `±${fmtNum(live2.accuracy, 0)} m` : '—'}</Field>
             <Field label="Current job">{snap.current_job ? <span className="font-mono text-xs">{snap.current_job.name}</span> : 'None'}</Field>
@@ -534,7 +534,7 @@ function AssignDialog({ rider, riderName, onClose }) {
         </div>
         {riders && (
           <div className="rounded-md bg-slate-50 p-2.5 text-xs text-slate-600">
-            Rider availability: <span className="font-medium">{riders.find(r => r.rider === rider)?.availability_status || '—'}</span>
+            Rider availability: <span className="font-medium">{riders.find(r => r.rider === rider) ? availabilityLabel(riders.find(r => r.rider === rider).availability_status) : '—'}</span>
             {riders.find(r => r.rider === rider)?.active_job_count > 0 && (
               <span className="text-amber-600"> · {riders.find(r => r.rider === rider).active_job_count} active job(s)</span>
             )}

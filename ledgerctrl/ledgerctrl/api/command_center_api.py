@@ -15,6 +15,7 @@ from frappe.utils import nowdate, getdate, add_days, now_datetime, get_datetime
 from ledgerctrl.ledgerctrl.api.decorators import jwt_required, role_required
 from ledgerctrl.ledgerctrl.api import analytics_api
 from ledgerctrl.ledgerctrl import lifecycle as lc
+from ledgerctrl.ledgerctrl.doctype.rider_availability import rider_availability as ra
 
 MANAGER_ROLES = (
     "System Manager",
@@ -31,7 +32,10 @@ MANAGER_ROLES = (
 ACTIVE_JOB_STATUSES = [lc.PENDING_DISPATCH, *lc.ACTIVE_STATUSES]
 TERMINAL_JOB_STATUSES = lc.TERMINAL_STATUSES
 
-STALE_MINUTES = 10
+# Who may set a rider's availability from the Command Center.
+AVAILABILITY_EDITOR_ROLES = (
+    "Delivery Dispatcher", "Delivery Supervisor", "Delivery Manager", "System Manager",
+)
 
 # Doctypes exposed through the generic list endpoint.
 LISTABLE_DOCTYPES = {
@@ -93,35 +97,9 @@ def _haversine_km(lat1, lon1, lat2, lon2):
     return round(2 * r * math.asin(math.sqrt(a)), 2)
 
 
-def _latest_per_group(doctype, group_field, extra_fields=None):
-    """Return {group_value: row dict} for the latest record per group."""
-    fields = ["name", group_field] + (extra_fields or [])
-    # doctype is only ever called with internal constants
-    rows = frappe.db.sql(
-        f"""
-        SELECT {", ".join("`" + f + "`" for f in fields)}
-        FROM `tab{doctype}` t
-        JOIN (
-            SELECT `{group_field}` g, MAX(name) mx
-            FROM `tab{doctype}`
-            GROUP BY `{group_field}`
-        ) x ON x.g = t.`{group_field}` AND x.mx = t.name
-        """,
-        as_dict=True,
-    )
-    return {r[group_field]: r for r in rows}
-
-
 def _latest_availability():
-    return _latest_per_group(
-        "Rider Availability",
-        "rider",
-        [
-            "availability_status", "effective_from", "effective_until",
-            "current_delivery_job", "last_location_latitude",
-            "last_location_longitude", "last_updated", "notes",
-        ],
-    )
+    """{rider: open Rider Availability record}. Missing rider = Offline."""
+    return ra.current_availability_map()
 
 
 def _latest_gps_for_riders():
@@ -142,33 +120,20 @@ def _latest_gps_for_riders():
 
 
 def _rider_live_status(avail, gps, now=None):
-    """Derive display status for a rider marker."""
-    now = now or now_datetime()
-    status = (avail or {}).get("availability_status") or "Offline"
-    last_updated = (avail or {}).get("last_updated")
-    stale = True
-    if last_updated:
-        try:
-            stale = (now - get_datetime(last_updated)).total_seconds() > STALE_MINUTES * 60
-        except Exception:
-            stale = True
-    if gps and gps.get("timestamp"):
-        try:
-            if (now - get_datetime(gps["timestamp"])).total_seconds() <= STALE_MINUTES * 60:
-                stale = False
-        except Exception:
-            pass
-    if status == "Available" and not stale:
-        display = "Available"
-    elif status == "On Break":
-        display = "On Break"
-    elif status in ("Busy", "Unavailable"):
-        display = "Busy" if status == "Busy" else "Offline"
-    else:
-        display = "Offline"
-    if stale and display not in ("Offline",):
-        display = "Stale"
-    return display, stale
+    """(display status, stale, last_seen) for a rider.
+
+    The display status is the rider's availability only. How old the last
+    location is (stale / last_seen) is reported separately and must never
+    change availability or assignability; it only affects the map marker.
+    """
+    status = ra.availability_of(avail)
+    display = "Offline" if status == ra.UNAVAILABLE else status
+    seen = ra.last_seen(avail, gps)
+    return display, ra.is_stale(seen, now), seen
+
+
+def _str_or_none(value):
+    return str(value) if value else None
 
 
 def _job_counts_by_status(filters=None):
@@ -357,13 +322,11 @@ def get_live_rider_locations():
 
         lat = gps.get("latitude") if gps.get("latitude") is not None else a.get("last_location_latitude")
         lng = gps.get("longitude") if gps.get("longitude") is not None else a.get("last_location_longitude")
-        ts = gps.get("timestamp") or a.get("last_updated")
-
-        display_status, stale = _rider_live_status(a, gps)
+        # Marker status is the availability; an on-road job refines it.
+        # Staleness only fades the marker (stale / last_seen).
+        display_status, stale, seen = _rider_live_status(a, gps)
         if job and job.status in lc.ON_ROAD_STATUSES:
             display_status = "Delayed" if (job.delay_minutes or 0) > 0 or job.sla_status == "Breached" else "On Delivery"
-        elif job:
-            display_status = "Busy"
 
         vehicle_name = (job.vehicle if job else None) or r.default_vehicle
         veh = vehicles.get(vehicle_name) or {}
@@ -373,12 +336,13 @@ def get_live_rider_locations():
             "rider_name": r.rider_name,
             "employee": r.employee,
             "mobile_number": r.mobile_number,
-            "availability_status": a.get("availability_status") or "Offline",
+            "availability_status": ra.availability_of(a),
             "status": display_status,
             "stale": stale,
             "latitude": lat,
             "longitude": lng,
-            "last_updated": str(ts) if ts else None,
+            "last_updated": _str_or_none(seen),
+            "last_seen": _str_or_none(seen),
             "speed": gps.get("speed"),
             "accuracy": gps.get("location_accuracy"),
             "current_job": job.name if job else None,
@@ -538,25 +502,43 @@ def get_active_delivery_locations():
 @jwt_required
 @role_required(*MANAGER_ROLES)
 def get_available_riders():
-    """Riders eligible for assignment right now."""
+    """Active riders with their availability and whether they can be assigned.
+
+    eligible: availability allows assignment (Available or Busy). Location
+    age never affects it. can_take_standalone: False when the one-active-job
+    rule (allow_multiple_active_deliveries off) would refuse a standalone job.
+    """
     _manager_guard()
+    return {"success_key": 1, "riders": _rider_rows()}
+
+
+def _rider_rows(only=None):
+    filters = {"employment_status": "Active"}
+    if only:
+        filters["name"] = only
     riders = frappe.get_all(
         "Rider Profile",
-        filters={"employment_status": "Active"},
+        filters=filters,
         fields=["name", "rider_name", "employee", "default_vehicle", "company"],
     )
     avail_map = _latest_availability()
+    gps_by_employee = _latest_gps_for_riders()
     active_jobs = frappe.get_all(
         "Delivery Job",
         filters={"status": ["in", ACTIVE_JOB_STATUSES]},
-        fields=["name", "rider_profile", "driver"],
+        fields=["name", "rider_profile", "driver", "status"],
     )
     emp_to_rider = {r.employee: r.name for r in riders if r.employee}
     jobs_by_rider = {}
+    # Mirrors DeliveryJob._apply_assignment's one-active-job rule.
+    one_active_holders = set()
     for j in active_jobs:
         key = j.rider_profile or emp_to_rider.get(j.driver)
         if key:
             jobs_by_rider.setdefault(key, []).append(j.name)
+        if j.rider_profile and j.status in lc.ACTIVE_STATUSES:
+            one_active_holders.add(j.rider_profile)
+    allow_multiple = frappe.db.get_single_value("Delivery Settings", "allow_multiple_active_deliveries")
 
     vehicles = {
         v.name: v for v in frappe.get_all(
@@ -575,19 +557,18 @@ def get_available_riders():
     out = []
     for r in riders:
         a = avail_map.get(r.name) or {}
-        st = a.get("availability_status") or "Offline"
+        st = ra.availability_of(a)
         vehicle = active_assign.get(r.name) or r.default_vehicle
         veh = vehicles.get(vehicle) or {}
         jobs = jobs_by_rider.get(r.name, [])
-        eligible = st in ("Available", "Busy") and st != "Unavailable"
-        if st == "Available" and jobs:
-            eligible = False
+        _, stale, seen = _rider_live_status(a, gps_by_employee.get(r.employee))
         out.append({
             "rider": r.name,
             "rider_name": r.rider_name,
             "employee": r.employee,
             "availability_status": st,
-            "eligible": eligible and not jobs,
+            "eligible": st not in ra.NOT_ASSIGNABLE,
+            "can_take_standalone": bool(allow_multiple) or r.name not in one_active_holders,
             "has_active_jobs": bool(jobs),
             "active_job_count": len(jobs),
             "active_jobs": jobs[:5],
@@ -596,9 +577,11 @@ def get_available_riders():
             "license_plate": veh.get("license_plate"),
             "latitude": a.get("last_location_latitude"),
             "longitude": a.get("last_location_longitude"),
-            "last_updated": str(a.get("last_updated")) if a.get("last_updated") else None,
+            "last_updated": _str_or_none(a.get("last_updated")),
+            "last_seen": _str_or_none(seen),
+            "stale": stale,
         })
-    return {"success_key": 1, "riders": out}
+    return out
 
 
 @frappe.whitelist()
@@ -624,9 +607,8 @@ def get_dispatch_board_data():
         order_by="priority desc, scheduled_date asc, creation asc",
         limit_page_length=500,
     )
-    riders = get_available_riders()["riders"]
+    riders = _rider_rows()
 
-    # distance from each rider's last location to each job (client can recompute)
     for j in unassigned:
         j["scheduled_date"] = str(j.scheduled_date) if j.scheduled_date else None
         j["scheduled_time"] = str(j.scheduled_time) if j.scheduled_time else None
@@ -669,8 +651,7 @@ def get_rider_snapshot(rider):
 
     lat = gps.get("latitude") if gps.get("latitude") is not None else avail.get("last_location_latitude")
     lng = gps.get("longitude") if gps.get("longitude") is not None else avail.get("last_location_longitude")
-    ts = gps.get("timestamp") or avail.get("last_updated")
-    display_status, stale = _rider_live_status(avail, gps)
+    display_status, stale, ts = _rider_live_status(avail, gps)
 
     # Active jobs
     jobs = frappe.get_all(
@@ -685,8 +666,6 @@ def get_rider_snapshot(rider):
     current_job = jobs[0] if jobs else None
     if current_job and current_job.status in lc.ON_ROAD_STATUSES:
         display_status = "Delayed" if (current_job.delay_minutes or 0) > 0 or current_job.sla_status == "Breached" else "On Delivery"
-    elif current_job:
-        display_status = "Busy"
 
     # Today's shift
     shift = frappe.db.get_value(
@@ -758,11 +737,12 @@ def get_rider_snapshot(rider):
         },
         "live": {
             "status": display_status,
-            "availability_status": avail.get("availability_status") or "Offline",
+            "availability_status": ra.availability_of(avail),
             "stale": stale,
             "latitude": lat,
             "longitude": lng,
-            "last_updated": str(ts) if ts else None,
+            "last_updated": _str_or_none(ts),
+            "last_seen": _str_or_none(ts),
             "speed": gps.get("speed"),
             "accuracy": gps.get("location_accuracy"),
             "battery_level": None,
@@ -1286,9 +1266,12 @@ def _validate_assignment(delivery_job, rider, vehicle=None):
     if rp.employment_status != "Active":
         frappe.throw(_("Rider is not active"))
 
-    avail = (_latest_availability().get(rider) or {}).get("availability_status")
-    if avail in ("Offline", "Unavailable", "On Break"):
-        frappe.throw(_("Rider availability is {0}").format(avail or "unknown"))
+    # Availability only: how long since the last location ping never matters
+    # here. A rider with no availability record is Offline (off duty).
+    avail = ra.availability_of(ra.current_availability_map([rider]).get(rider))
+    if avail in ra.NOT_ASSIGNABLE:
+        label = "Off duty" if avail == ra.OFFLINE else avail
+        frappe.throw(_("{0} is {1} and can't be assigned").format(rp.rider_name or rider, label))
 
     # One-active-job rule for standalone jobs is enforced in DeliveryJob.transition.
     vehicle = vehicle or rp.default_vehicle
@@ -1325,6 +1308,31 @@ def assign_delivery(delivery_job, rider, vehicle=None):
     frappe.db.commit()
     return {"success_key": 1, "delivery_job": delivery_job, "rider": rider,
             "vehicle": doc.vehicle, "status": doc.status, "event_id": result.event}
+
+
+@frappe.whitelist()
+@jwt_required
+@role_required(*MANAGER_ROLES)
+def set_rider_availability(rider, status, notes=None):
+    """Set a rider's availability (Available, On Break or Offline).
+
+    Dispatchers, supervisors and managers only. Same rules as the rider app:
+    Busy can't be set, and nothing changes while the rider holds a job that
+    is Out for Delivery, Arrived or Failed (409). Records who made the change.
+    """
+    _manager_guard()
+    if not set(frappe.get_roles()) & set(AVAILABILITY_EDITOR_ROLES):
+        frappe.local.response.http_status_code = 403
+        frappe.throw(_("Only dispatchers and delivery managers can change rider availability"),
+                     frappe.PermissionError)
+    if not frappe.db.exists("Rider Profile", rider):
+        frappe.throw(_("Rider Profile {0} not found").format(rider), frappe.DoesNotExistError)
+    user = frappe.session.user
+    who = f"Set by {frappe.utils.get_fullname(user)} ({user})"
+    ra.change_availability(rider, status, notes=f"{who}: {notes}" if notes else who)
+    frappe.db.commit()
+    rows = _rider_rows(only=rider)
+    return {"success_key": 1, "ok": True, "rider": rows[0] if rows else None}
 
 
 def _staff_transition(delivery_job, new_status, reason=None, notes=None):

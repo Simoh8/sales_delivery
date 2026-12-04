@@ -24,15 +24,17 @@ const TILE_LAYERS = {
 
 const STATUS_LABEL = {
   Available: 'Available', 'On Delivery': 'On delivery', Busy: 'Busy',
-  'On Break': 'On break', Offline: 'Offline', Delayed: 'Delayed', Stale: 'Stale location',
+  'On Break': 'On break', Offline: 'Off duty', Delayed: 'Delayed',
 }
 
 function riderIcon(r) {
   const color = riderStatusColor(r.status)
+  // Location age only fades the marker; the colour is the availability.
   const border = r.stale ? '#f97316' : '#fff'
   return L.divIcon({
     className: 'lc-marker',
     html: `<div style="
+      opacity:${r.stale ? 0.55 : 1};
       width:34px;height:34px;border-radius:9999px;
       background:${color};color:#fff;border:2.5px solid ${border};
       display:flex;align-items:center;justify-content:center;
@@ -187,8 +189,8 @@ export default function LiveMap({
         m.bindPopup(`
           <div style="min-width:160px;font-family:inherit">
             <div style="font-weight:700;font-size:13px">${r.rider_name || r.rider}</div>
-            <div style="font-size:11px;color:#64748b">${STATUS_LABEL[r.status] || r.status}${r.stale ? ' · stale' : ''}</div>
-            <div style="font-size:11px;color:#64748b;margin-top:4px">${r.license_plate || r.vehicle || ''} · updated ${fmtRelative(r.last_updated)}</div>
+            <div style="font-size:11px;color:#64748b">${STATUS_LABEL[r.status] || r.status}</div>
+            <div style="font-size:11px;color:${r.stale ? '#ea580c' : '#64748b'};margin-top:4px">${r.license_plate || r.vehicle || ''} · last seen ${fmtRelative(r.last_seen || r.last_updated)}</div>
             ${r.current_job ? `<div style="font-size:11px;margin-top:4px"><a href="#" onclick="return false" class="lc-open-rider" data-rider="${r.rider}">Open profile</a></div>` : ''}
           </div>`)
         m.on('click', () => onRiderClick?.(r))
@@ -426,9 +428,10 @@ export default function LiveMap({
             <button onClick={() => setLegendOpen(false)} className="text-slate-400 hover:text-slate-600"><X size={12} /></button>
           </div>
           <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-[11px] text-slate-600">
-            {Object.entries({ Available: '#10b981', 'On Delivery': '#3b82f6', Busy: '#f59e0b', 'On Break': '#8b5cf6', Offline: '#94a3b8', Delayed: '#f43f5e', Stale: '#f97316' }).map(([k, c]) => (
+            {Object.entries({ Available: '#10b981', 'On Delivery': '#3b82f6', Busy: '#f59e0b', 'On Break': '#8b5cf6', 'Off duty': '#94a3b8', Delayed: '#f43f5e' }).map(([k, c]) => (
               <span key={k} className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full" style={{ background: c }} />{k}</span>
             ))}
+            <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full border-2 border-orange-500 opacity-60" />Not seen 10+ min</span>
             <span className="flex items-center gap-1.5"><span className="inline-block h-2.5 w-2.5 rounded-[4px] bg-sky-500" />Delivery</span>
             <span className="flex items-center gap-1.5"><span className="inline-block h-2.5 w-2.5 rounded-[4px] bg-amber-500" />Priority</span>
             <span className="flex items-center gap-1.5"><span className="inline-block h-2.5 w-2.5 rounded-[4px] bg-rose-500" />Delayed</span>

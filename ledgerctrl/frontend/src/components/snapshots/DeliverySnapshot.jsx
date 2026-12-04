@@ -7,7 +7,7 @@ import { useAuth } from '../../context/AuthContext'
 import {
   fmtDate, fmtDateTime, fmtTime, fmtRelative, fmtMoney, fmtNum, fmtDuration,
 } from '../../lib/format'
-import { jobStatusColor, slaColor, priorityColor, TERMINAL_JOB_STATUSES } from '../../lib/status'
+import { jobStatusColor, slaColor, priorityColor, TERMINAL_JOB_STATUSES, availabilityLabel } from '../../lib/status'
 import { Package, MapPin, User, Truck, Route as RouteIcon, Camera, FileCheck } from 'lucide-react'
 
 export default function DeliverySnapshot({ open, jobName, onClose }) {
@@ -299,9 +299,9 @@ function ReassignDialog({ jobName, onClose }) {
       <div className="space-y-3 p-5">
         <select value={selected} onChange={e => setSelected(e.target.value)} className="h-9 w-full rounded-md border border-slate-200 px-2 text-sm">
           <option value="">Select rider…</option>
-          {(riders || []).filter(r => r.eligible || r.availability_status === 'Available').map(r => (
+          {(riders || []).filter(r => r.eligible).map(r => (
             <option key={r.rider} value={r.rider}>
-              {r.rider_name} · {r.availability_status}{r.license_plate ? ` · ${r.license_plate}` : ''}
+              {r.rider_name} · {availabilityLabel(r.availability_status)}{r.license_plate ? ` · ${r.license_plate}` : ''}{!r.can_take_standalone ? ' · has active job' : ''}
             </option>
           ))}
         </select>

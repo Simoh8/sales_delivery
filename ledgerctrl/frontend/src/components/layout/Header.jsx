@@ -46,15 +46,16 @@ const PRESETS = [
   { value: 'custom', label: 'Custom' },
 ]
 
-export default function Header({ lastSync }) {
+export default function Header() {
   const { pathname } = useLocation()
   const navigate = useNavigate()
   const { user, logout } = useAuth()
   const f = useFilters()
+  const { syncing, syncError } = f
+  const lastSync = f.lastSync ? f.lastSync.toLocaleTimeString() : null
   const [q, setQ] = useState('')
   const [menuOpen, setMenuOpen] = useState(false)
   const [companies, setCompanies] = useState([])
-  const [syncing, setSyncing] = useState(false)
 
   const title = TITLES[pathname] || 'LedgerCtrl'
 
@@ -69,11 +70,7 @@ export default function Header({ lastSync }) {
     if (q.trim()) navigate(`/deliveries?q=${encodeURIComponent(q.trim())}`)
   }
 
-  const doRefresh = () => {
-    setSyncing(true)
-    f.refresh()
-    setTimeout(() => setSyncing(false), 800)
-  }
+  const doRefresh = () => f.refresh()
 
   return (
     <header className="flex h-14 items-center gap-3 border-b border-slate-200 bg-white px-4">
@@ -111,15 +108,19 @@ export default function Header({ lastSync }) {
 
         <button
           onClick={doRefresh}
+          disabled={syncing}
           title="Refresh data"
-          className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+          className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800 disabled:cursor-wait"
         >
           <RefreshCw size={15} className={syncing ? 'animate-spin' : ''} />
         </button>
 
-        <div className="hidden items-center gap-1.5 text-[11px] text-slate-400 xl:flex" title={lastSync ? `Last sync: ${lastSync}` : ''}>
-          <span className={`h-1.5 w-1.5 rounded-full ${lastSync ? 'bg-emerald-500' : 'bg-slate-300'}`} />
-          {lastSync ? `Synced ${lastSync}` : 'Not synced'}
+        <div
+          className={`hidden items-center gap-1.5 text-[11px] lg:flex ${syncError ? 'text-rose-600' : 'text-slate-400'}`}
+          title={syncError ? `Refresh failed: ${syncError}` : lastSync ? `Last sync: ${lastSync}` : ''}
+        >
+          <span className={`h-1.5 w-1.5 rounded-full ${syncError ? 'bg-rose-500' : lastSync ? 'bg-emerald-500' : 'bg-slate-300'}`} />
+          {syncing ? 'Syncing…' : syncError ? `Refresh failed${lastSync ? ` · last ${lastSync}` : ''}` : lastSync ? `Synced ${lastSync}` : 'Not synced'}
         </div>
 
         <button className="relative rounded-md p-1.5 text-slate-500 hover:bg-slate-100" title="Notifications">
