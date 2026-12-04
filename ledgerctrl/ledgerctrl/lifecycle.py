@@ -89,6 +89,16 @@ RIDER_ACTIONS = {
     "return": RETURNED,
 }
 
+# What each rider action needs besides the job and client_event_id.
+ACTION_REQUIREMENTS = {
+    "accept": {},
+    "reject": {"reason": "required (free text)"},
+    "start": {},
+    "arrive": {},
+    "fail": {"reason": "one of failure_reasons", "notes": "required when reason is Other"},
+    "return": {},
+}
+
 FAILURE_REASONS = [
     "Customer unavailable",
     "Customer rejected delivery",
@@ -126,6 +136,13 @@ class InvalidTransitionError(frappe.ValidationError):
     """The action isn't allowed in the job's current state (HTTP 409)."""
 
     http_status_code = 409
+    error_code = "invalid_transition"
+
+
+class ClientEventConflict(InvalidTransitionError):
+    """A client_event_id reused for a different job or action (HTTP 409)."""
+
+    error_code = "event_id_conflict"
 
 
 # --- helpers ------------------------------------------------------------
@@ -243,3 +260,19 @@ def job_summary(job):
             for api, field in API_TIMESTAMPS.items()
         },
     }
+
+
+def rider_actions_for(status):
+    """Rider actions allowed from `status`, derived from TRANSITIONS."""
+    return [
+        action for action, target in RIDER_ACTIONS.items()
+        if RIDER in TRANSITIONS.get((status, target), ())
+    ]
+
+
+def pod_outcomes_for(status):
+    """Statuses a rider reaches from `status` only via proof of delivery."""
+    return [
+        target for (frm, target), roles in TRANSITIONS.items()
+        if frm == status and target in POD_ONLY_STATUSES and RIDER in roles
+    ]

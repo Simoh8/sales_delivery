@@ -108,11 +108,21 @@ stateDiagram-v2
 
 ### Rider app API
 
+The full contract, with every request, response and error body, is [docs/rider_api_contract.md](docs/rider_api_contract.md). Summary:
+
 `rider_api.submit_job_event(delivery_job, action, client_event_id, device_time, lat, lng, reason, notes)`, with action one of accept, reject, start, arrive, fail or return.
 - **Idempotent:** re-sending a `client_event_id` returns the original result.
 - **Success:** `{ok, job: {name, status, timestamps}, event_id, duplicate}`.
-- **Invalid action for the job's state:** HTTP 409 with `{ok: false, error: "invalid_transition", message, job}`.
+- **Errors (all rider endpoints):** `{ok: false, error, message}` with 403 `forbidden`, 404 `not_found`, 409 `invalid_transition` / `event_id_conflict` / `on_delivery`, 422 `validation_error`.
+- **Rules for the app:** `rider_api.get_lifecycle_meta` returns the allowed actions per status (derived from the transition table) and the failure reasons; `get_my_deliveries` includes the lifecycle timestamps and `allowed_actions` per job.
 - **Old endpoints:** `update_job_status` and `create_delivery_attempt` are deprecated wrappers over it.
+
+### Rider availability (implemented)
+
+- **Availability** is what the rider or a dispatcher sets: Available, On Break or Offline ("Off duty"). **Busy** is set only by the lifecycle (Out for Delivery) and cleared when the job ends. A rider with no record is Off duty.
+- **Location freshness** (minutes since the last ping) is shown separately ("last seen …") and only fades the Live Map marker. It never changes availability or who can be assigned.
+- **Assignment:** refused for Off duty, On Break or Unavailable riders; the one-active-standalone-job rule still applies when `allow_multiple_active_deliveries` is off.
+- **Changing it:** the rider (`rider_api.set_availability`) or a Delivery Dispatcher, Supervisor, Manager or System Manager (`command_center_api.set_rider_availability`, the selector on the Dispatch Board). While the rider holds a job that is Out for Delivery, Arrived or Failed, every change is refused (409 `on_delivery`).
 
 ### Delivery Run (DocType: Delivery Batch)
 

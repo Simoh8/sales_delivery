@@ -1,3 +1,4 @@
+import inspect
 from functools import wraps
 
 import frappe
@@ -25,6 +26,8 @@ def rider_endpoint(fn):
     Writes made before the error are rolled back to a savepoint, because a
     returned error body is otherwise committed like a success.
     """
+    signature = inspect.signature(fn)
+
     @wraps(fn)
     def wrapper(*args, **kwargs):
         savepoint = "rider_endpoint"
@@ -32,7 +35,11 @@ def rider_endpoint(fn):
         try:
             return fn(*args, **kwargs)
         except Exception as e:
-            body = _error_body(e, kwargs)
+            try:
+                params = signature.bind_partial(*args, **kwargs).arguments
+            except TypeError:
+                params = kwargs
+            body = _error_body(e, params)
             if body is None:
                 raise
             try:
@@ -44,7 +51,7 @@ def rider_endpoint(fn):
     return wrapper
 
 
-def _error_body(e, kwargs):
+def _error_body(e, params):
     """(http status, error, message, extra fields) for a known error, else None."""
     if isinstance(e, frappe.PermissionError):
         return 403, "forbidden", str(e) or _("Not permitted"), {}
@@ -53,7 +60,7 @@ def _error_body(e, kwargs):
     if isinstance(e, ra.OnDeliveryError):
         return 409, "on_delivery", str(e), {"jobs": e.jobs}
     if isinstance(e, lc.InvalidTransitionError):
-        job = kwargs.get("delivery_job")
+        job = params.get("delivery_job")
         return 409, getattr(e, "error_code", "invalid_transition"), str(e), \
             {"job": lc.job_summary(job) if job else None}
     if isinstance(e, frappe.ValidationError):
@@ -78,11 +85,13 @@ def _require_rider():
 
 @frappe.whitelist()
 @jwt_required
+@rider_endpoint
 def get_my_profile():
     rider = _require_rider()
     profile = frappe.get_doc("Rider Profile", rider)
     return {
         "success_key": 1,
+        "ok": True,
         "data": {
             "name": profile.name,
             "rider_name": profile.rider_name,
@@ -200,7 +209,7 @@ def update_location(lat, lng, accuracy=None, speed=None, delivery_job=None):
             }
         ).insert(ignore_permissions=True)
 
-    return {"success_key": 1, "gps_logged": bool(job)}
+    return {"success_key": 1, "ok": True, "gps_logged": bool(job)}
 
 
 def apply_rider_action(delivery_job, action, client_event_id, device_time=None,
@@ -208,12 +217,16 @@ def apply_rider_action(delivery_job, action, client_event_id, device_time=None,
     """Apply a rider app action to the rider's own job (no JWT handling).
 
     Returns {ok, job, event_id, duplicate}. Raises lc.InvalidTransitionError
-    (409) when the action isn't allowed in the job's state.
+    (409) when the action isn't allowed in the job's state, and
+    lc.ClientEventConflict (409) when client_event_id was used for a
+    different job or action.
     """
+    missing = [n for n, v in (("delivery_job", delivery_job), ("action", action),
+                              ("client_event_id", client_event_id)) if not v]
+    if missing:
+        frappe.throw(_("Missing required parameter(s): {0}").format(", ".join(missing)))
     if action not in lc.RIDER_ACTIONS:
         frappe.throw(_("Unknown action {0}. Use one of: {1}").format(action, ", ".join(lc.RIDER_ACTIONS)))
-    if not client_event_id:
-        frappe.throw(_("client_event_id is required"))
     rider = _require_rider()
     new_status = lc.RIDER_ACTIONS[action]
 
@@ -225,14 +238,21 @@ def apply_rider_action(delivery_job, action, client_event_id, device_time=None,
                 or existing.created_by != frappe.session.user):
             frappe.throw(
                 _("client_event_id {0} was already used for a different action").format(client_event_id),
-                lc.InvalidTransitionError,
+                lc.ClientEventConflict,
             )
         return {"ok": True, "job": lc.job_summary(delivery_job), "event_id": existing.name,
                 "duplicate": True}
 
+    if not frappe.db.exists("Delivery Job", delivery_job):
+        frappe.throw(_("Delivery Job {0} not found").format(delivery_job), frappe.DoesNotExistError)
     job = frappe.get_doc("Delivery Job", delivery_job)
     if not lc.rider_owns_job(job, rider):
         frappe.throw(_("Not authorized for this delivery"), frappe.PermissionError)
+    if action not in lc.rider_actions_for(job.status):
+        frappe.throw(
+            _("Can't {0} a delivery that is {1}").format(action, job.status),
+            lc.InvalidTransitionError,
+        )
 
     result = job.transition(
         new_status, actor_role=lc.RIDER, reason=reason, notes=notes,
@@ -245,25 +265,47 @@ def apply_rider_action(delivery_job, action, client_event_id, device_time=None,
 
 @frappe.whitelist()
 @jwt_required
-def submit_job_event(delivery_job, action, client_event_id, device_time=None,
+@rider_endpoint
+def submit_job_event(delivery_job=None, action=None, client_event_id=None, device_time=None,
                      lat=None, lng=None, reason=None, notes=None):
     """Rider app lifecycle action: accept, reject, start, arrive, fail or return.
 
-    Idempotent per client_event_id. Response:
+    Idempotent per client_event_id. See docs/rider_api_contract.md:
       200 {ok: true, job: {name, status, timestamps}, event_id, duplicate}
-      409 {ok: false, error: "invalid_transition", message, job}
-    Another rider's job gets 403; a missing reason is a validation error.
+      403 forbidden · 404 not_found · 409 invalid_transition / event_id_conflict
+      422 validation_error (missing parameter, reason or notes)
     """
-    try:
-        return apply_rider_action(
-            delivery_job, action, client_event_id, device_time=device_time,
-            lat=lat, lng=lng, reason=reason, notes=notes,
-        )
-    except lc.InvalidTransitionError as e:
-        frappe.clear_messages()
-        frappe.local.response.http_status_code = 409
-        return {"ok": False, "error": "invalid_transition", "message": str(e),
-                "job": lc.job_summary(delivery_job)}
+    return apply_rider_action(
+        delivery_job, action, client_event_id, device_time=device_time,
+        lat=lat, lng=lng, reason=reason, notes=notes,
+    )
+
+
+@frappe.whitelist()
+@jwt_required
+@rider_endpoint
+def get_lifecycle_meta():
+    """Statuses, rider actions allowed per status (derived from the
+    transition table), what each action needs, and failure reasons.
+
+    Delivered and Partially Delivered are reached only through proof of
+    delivery (pod_outcomes), never through submit_job_event.
+    """
+    _require_rider()
+    return {
+        "success_key": 1,
+        "ok": True,
+        "data": {
+            "statuses": list(lc.JOB_STATUSES),
+            "terminal_statuses": list(lc.TERMINAL_STATUSES),
+            "actions": dict(lc.RIDER_ACTIONS),
+            "allowed_actions": {s: lc.rider_actions_for(s) for s in lc.JOB_STATUSES},
+            "pod_outcomes": {s: o for s in lc.JOB_STATUSES if (o := lc.pod_outcomes_for(s))},
+            "requirements": dict(lc.ACTION_REQUIREMENTS),
+            "failure_reasons": list(lc.FAILURE_REASONS),
+            "timestamps": list(lc.API_TIMESTAMPS),
+        },
+    }
 
 
 @frappe.whitelist()
@@ -357,8 +399,14 @@ def get_my_shifts(limit=20):
 
 @frappe.whitelist()
 @jwt_required
+@rider_endpoint
 def get_my_deliveries(status=None, limit=50, start=0):
-    """Assigned delivery jobs for the logged-in rider (paginated)."""
+    """The logged-in rider's delivery jobs (paginated).
+
+    Each job carries the lifecycle timestamps (assigned_at, accepted_at,
+    out_for_delivery_at, arrived_at, delivered_at, failed_at, returned_at,
+    cancelled_at; server time, null until reached) and allowed_actions.
+    """
     rider = _require_rider()
     employee = frappe.db.get_value("Rider Profile", rider, "employee")
     # A job belongs to the rider if it's assigned via the Rider Profile OR
@@ -378,13 +426,19 @@ def get_my_deliveries(status=None, limit=50, start=0):
             "number_of_attempts", "grand_total", "payment_status",
             "completed_at", "creation", "delivery_note", "customer_contact",
             "estimated_distance",  # km (DocType label "Estimated Distance (km)")
+            "failure_reason",
+            *(f"{field} as {api}" for api, field in lc.API_TIMESTAMPS.items()),
         ],
         order_by="scheduled_date asc, creation desc",
         limit_start=int(start),
         limit=min(int(limit), 100),
     )
     _add_job_details(jobs)
-    return {"success_key": 1, "data": jobs}
+    for job in jobs:
+        for api in lc.API_TIMESTAMPS:
+            job[api] = str(job[api]) if job.get(api) else None
+        job["allowed_actions"] = lc.rider_actions_for(job.status)
+    return {"success_key": 1, "ok": True, "data": jobs}
 
 
 def _add_job_details(jobs):

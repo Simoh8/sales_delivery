@@ -99,7 +99,7 @@ class DeliveryJob(Document):
                     _("client_event_id {0} was already used for a different action").format(
                         client_event_id
                     ),
-                    lc.InvalidTransitionError,
+                    lc.ClientEventConflict,
                 )
             return frappe._dict(event=existing.name, duplicate=True, attempt=None)
 
