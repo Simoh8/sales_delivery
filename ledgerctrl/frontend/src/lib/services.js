@@ -30,6 +30,7 @@ export const services = {
     callApi(M.unassignDelivery, { delivery_job, reason }),
   setRiderAvailability: (rider, status, notes) =>
     callApi(M.setRiderAvailability, { rider, status, notes }),
+  mapDefaults: () => callApi(M.mapDefaults),
 
   // analytics
   deliveryAnalytics: (frm, to, filters = {}) =>

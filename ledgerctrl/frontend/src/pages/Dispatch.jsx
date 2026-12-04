@@ -7,12 +7,15 @@ import { fmtDate, fmtTime, fmtNum, fmtRelative } from '../lib/format'
 import {
   jobStatusColor, availabilityColor, availabilityLabel, priorityColor, MANUAL_AVAILABILITY,
 } from '../lib/status'
-import { Bike, Package, CheckCircle2, RefreshCw } from 'lucide-react'
+import { withValidLatLng } from '../lib/geo'
+import { Bike, Package, CheckCircle2, RefreshCw, AlertTriangle } from 'lucide-react'
 
 // Availability is what the rider or a dispatcher set (Busy comes from the
 // lifecycle). How long ago the rider was last seen is shown separately and
 // never affects who can be assigned.
 const ASSIGNABLE = new Set(['Available', 'Busy'])
+// Mini-map marker status per board group (off duty uses the availability).
+const MAP_STATUS = { available: 'Available', assigned: 'Assigned', on_delivery: 'On Delivery' }
 
 export default function Dispatch() {
   const { refreshTick, refresh } = useFilters()
@@ -49,9 +52,12 @@ export default function Dispatch() {
   const zones = [...new Set((data?.unassigned_jobs || []).map(j => j.delivery_zone).filter(Boolean))]
   const jobs = (data?.unassigned_jobs || []).filter(j => !zoneFilter || j.delivery_zone === zoneFilter)
   const riders = data?.riders || []
-  const availableRiders = riders.filter(r => r.availability_status === 'Available')
-  const busyRiders = riders.filter(r => r.availability_status === 'Busy')
-  const offRiders = riders.filter(r => !ASSIGNABLE.has(r.availability_status))
+  // Groups come from the server (board_group): holding goods beats everything.
+  const byGroup = g => riders.filter(r => r.board_group === g)
+  const availableRiders = byGroup('available')
+  const assignedRiders = byGroup('assigned')
+  const onDeliveryRiders = byGroup('on_delivery')
+  const offRiders = byGroup('off_duty')
   const assignable = riders.filter(r => ASSIGNABLE.has(r.availability_status))
 
   const assign = async (jobName, rider) => {
@@ -89,7 +95,7 @@ export default function Dispatch() {
     <div className="flex h-full flex-col">
       <div className="flex shrink-0 items-center gap-3 border-b border-slate-200 bg-white px-4 py-2">
         <h2 className="text-sm font-semibold text-slate-900">Dispatch board</h2>
-        <span className="text-xs text-slate-400">{jobs.length} unassigned · {availableRiders.length} riders available</span>
+        <span className="text-xs text-slate-400">{jobs.length} unassigned · {availableRiders.length} available · {assignedRiders.length} assigned · {onDeliveryRiders.length} on delivery</span>
         <div className="ml-auto flex items-center gap-2">
           <Select value={zoneFilter} onChange={setZoneFilter} options={zones} placeholder="All zones" className="w-40" />
           <button
@@ -177,14 +183,14 @@ export default function Dispatch() {
           {/* center: map */}
           <div className="hidden min-h-0 lg:block">
             <LiveMap
-              riders={riders.filter(r => r.latitude != null).map(r => ({
+              riders={withValidLatLng(riders).map(r => ({
                 rider: r.rider, rider_name: r.rider_name,
-                status: r.availability_status === 'Unavailable' ? 'Offline' : r.availability_status,
+                status: MAP_STATUS[r.board_group] || (r.availability_status === 'Unavailable' ? 'Offline' : r.availability_status),
                 stale: r.stale, last_updated: r.last_seen, latitude: r.latitude, longitude: r.longitude,
                 vehicle_type: r.vehicle_type, license_plate: r.license_plate,
               }))}
               vehicles={[]}
-              deliveries={jobs.filter(j => j.latitude != null)}
+              deliveries={withValidLatLng(jobs)}
               zones={[]}
               onRiderClick={() => {}}
               onDeliveryClick={() => {}}
@@ -198,8 +204,10 @@ export default function Dispatch() {
             </div>
             <RiderGroup title={`Available (${availableRiders.length})`} tone="text-emerald-600"
               riders={availableRiders} busyRider={busyRider} onSet={setAvailability} />
-            <RiderGroup title={`Busy (${busyRiders.length})`} tone="text-amber-600"
-              riders={busyRiders} busyRider={busyRider} onSet={setAvailability} />
+            <RiderGroup title={`Assigned (${assignedRiders.length})`} tone="text-teal-600"
+              riders={assignedRiders} busyRider={busyRider} onSet={setAvailability} />
+            <RiderGroup title={`On delivery (${onDeliveryRiders.length})`} tone="text-blue-600"
+              riders={onDeliveryRiders} busyRider={busyRider} onSet={setAvailability} />
             <RiderGroup title={`On break / Off duty (${offRiders.length})`} tone="text-slate-400" dim
               riders={offRiders} busyRider={busyRider} onSet={setAvailability} />
           </div>
@@ -222,7 +230,7 @@ function RiderGroup({ title, tone, riders, dim, busyRider, onSet }) {
 }
 
 function RiderRow({ r, saving, onSet }) {
-  const isBusy = r.availability_status === 'Busy'
+  const onDelivery = r.board_group === 'on_delivery'
   return (
     <div className="rounded-lg border border-slate-200 bg-white px-2.5 py-2">
       <div className="flex items-center gap-2.5">
@@ -231,13 +239,10 @@ function RiderRow({ r, saving, onSet }) {
         </div>
         <div className="min-w-0 flex-1">
           <div className="truncate text-xs font-medium text-slate-800">{r.rider_name}</div>
-          <div className="truncate text-[10px] text-slate-400">
-            {r.license_plate || r.vehicle_type || ''}
-            {r.active_job_count > 0 && `${r.license_plate || r.vehicle_type ? ' · ' : ''}${r.active_job_count} job(s)`}
-          </div>
+          <div className="truncate text-[10px] text-slate-400">{r.license_plate || r.vehicle_type || ''}</div>
         </div>
-        {isBusy ? (
-          <Badge className={availabilityColor('Busy')}>Busy · on delivery</Badge>
+        {onDelivery ? (
+          <Badge className="border-blue-200 bg-blue-50 text-blue-700">On delivery</Badge>
         ) : (
           <select
             value={r.availability_status === 'Unavailable' ? '' : (r.availability_status || 'Offline')}
@@ -249,6 +254,23 @@ function RiderRow({ r, saving, onSet }) {
             {r.availability_status === 'Unavailable' && <option value="">Unavailable</option>}
             {MANUAL_AVAILABILITY.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
+        )}
+      </div>
+      <div className="pl-[42px] text-[10px]">
+        {onDelivery && (r.holding_jobs || []).map(j => (
+          <div key={j.name} className="mt-1 text-blue-700">
+            {j.name}: {j.status}{j.status === 'Failed' ? ' (returning goods)' : ''}
+          </div>
+        ))}
+        {r.assigned_count > 0 && (
+          <div className="mt-1 text-teal-700">
+            {r.assigned_count} assigned{r.board_group === 'assigned' ? ', not left yet' : ''}
+          </div>
+        )}
+        {r.availability_mismatch && (
+          <div className="mt-1 flex items-center gap-1 text-amber-600" title="The availability record doesn't match the rider's jobs">
+            <AlertTriangle size={10} /> Availability is {availabilityLabel(r.availability_status)}
+          </div>
         )}
       </div>
       <div className={`mt-1 pl-[42px] text-[10px] ${r.stale ? 'text-orange-600' : 'text-slate-400'}`}>

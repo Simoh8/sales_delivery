@@ -156,6 +156,7 @@ export const M = {
   assignDelivery: 'ledgerctrl.ledgerctrl.api.command_center_api.assign_delivery',
   unassignDelivery: 'ledgerctrl.ledgerctrl.api.command_center_api.unassign_delivery',
   setRiderAvailability: 'ledgerctrl.ledgerctrl.api.command_center_api.set_rider_availability',
+  mapDefaults: 'ledgerctrl.ledgerctrl.api.command_center_api.get_map_defaults',
   deliveryAnalytics: 'ledgerctrl.ledgerctrl.api.command_center_api.get_delivery_analytics',
   riderAnalytics: 'ledgerctrl.ledgerctrl.api.command_center_api.get_rider_analytics',
   fleetAnalytics: 'ledgerctrl.ledgerctrl.api.command_center_api.get_fleet_analytics',

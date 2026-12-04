@@ -16,7 +16,11 @@
   "section_break_alerts",
   "maintenance_reminder_days",
   "document_expiry_alert_days",
-  "sla_breach_alert_hours"
+  "sla_breach_alert_hours",
+  "section_break_store",
+  "store_latitude",
+  "column_break_store",
+  "store_longitude"
  ],
  "fields": [
   {
@@ -93,10 +97,32 @@
    "fieldname": "sla_breach_alert_hours",
    "fieldtype": "Int",
    "label": "SLA Breach Alert (minutes before deadline)"
+  },
+  {
+   "fieldname": "section_break_store",
+   "fieldtype": "Section Break",
+   "label": "Store Location"
+  },
+  {
+   "description": "Maps centre here when there are no valid rider or delivery locations. Leave empty to use Nairobi.",
+   "fieldname": "store_latitude",
+   "fieldtype": "Float",
+   "label": "Store Latitude",
+   "precision": "6"
+  },
+  {
+   "fieldname": "column_break_store",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "store_longitude",
+   "fieldtype": "Float",
+   "label": "Store Longitude",
+   "precision": "6"
   }
  ],
  "issingle": 1,
- "modified": "2026-01-01 00:00:00.000000",
+ "modified": "2026-12-04 16:57:32.342512",
  "modified_by": "Administrator",
  "module": "Ledgerctrl",
  "name": "Delivery Settings",

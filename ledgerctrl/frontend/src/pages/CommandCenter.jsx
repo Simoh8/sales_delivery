@@ -88,11 +88,12 @@ export default function CommandCenter() {
   return (
     <div className="flex h-full flex-col">
       {/* KPI strip */}
-      <div className="grid shrink-0 grid-cols-2 gap-2 overflow-x-auto border-b border-slate-200 bg-white px-4 py-2.5 sm:grid-cols-3 lg:grid-cols-6 xl:grid-cols-10">
+      <div className="grid shrink-0 grid-cols-2 gap-2 overflow-x-auto border-b border-slate-200 bg-white px-4 py-2.5 sm:grid-cols-3 lg:grid-cols-6 xl:grid-cols-11">
         <KpiCard label="Total riders" value={k.total_riders ?? '—'} hint={`${k.riders_with_location ?? 0} with location`} />
         <KpiCard label="Available" value={k.available_riders ?? '—'} />
-        <KpiCard label="Busy" value={k.busy_riders ?? '—'} />
-        <KpiCard label="Off duty / On break" value={k.offline_riders ?? '—'} />
+        <KpiCard label="Assigned" value={k.assigned_riders ?? '—'} hint="not left yet" />
+        <KpiCard label="On delivery" value={k.on_delivery_riders ?? '—'} />
+        <KpiCard label="Off duty / On break" value={k.off_duty_riders ?? '—'} />
         <KpiCard label="Active deliveries" value={k.active_deliveries ?? '—'} delta={deltas.active_deliveries} />
         <KpiCard label="Delivered" value={k.completed_deliveries ?? '—'} delta={deltas.completed_deliveries} />
         <KpiCard label="Delayed" value={k.delayed_deliveries ?? '—'} />

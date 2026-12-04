@@ -136,6 +136,72 @@ def _str_or_none(value):
     return str(value) if value else None
 
 
+def _valid_latlng(lat, lng):
+    """A usable map coordinate: numeric, in range, and not the 0,0 placeholder."""
+    try:
+        lat, lng = float(lat), float(lng)
+    except (TypeError, ValueError):
+        return False
+    if not (-90 <= lat <= 90 and -180 <= lng <= 180):
+        return False
+    return not (abs(lat) < 1e-6 and abs(lng) < 1e-6)
+
+
+# --- Rider board groups ------------------------------------------------------
+# Jobs a rider has accepted responsibility for but not left with yet.
+WAITING_STATUSES = [lc.ASSIGNED, lc.ACCEPTED]
+# Jobs where the rider holds the goods (Failed: until they're Returned).
+HOLDING_STATUSES = list(ra.HOLDING_STATUSES)
+BOARD_GROUPS = ("available", "assigned", "on_delivery", "off_duty")
+
+
+def _rider_jobs_map(riders, extra_fields=()):
+    """{rider: [job rows]} for Assigned, Accepted, Out for Delivery, Arrived
+    and Failed jobs, matched by Rider Profile or driver Employee."""
+    emp_to_rider = {r.employee: r.name for r in riders if r.get("employee")}
+    rows = frappe.get_all(
+        "Delivery Job",
+        filters={"status": ["in", WAITING_STATUSES + HOLDING_STATUSES]},
+        fields=["name", "rider_profile", "driver", "status", *extra_fields],
+        order_by="name asc",
+    )
+    out = {}
+    for j in rows:
+        key = j.rider_profile or emp_to_rider.get(j.driver)
+        if key:
+            out.setdefault(key, []).append(j)
+    return out
+
+
+def _board_state(avail, jobs):
+    """Which Dispatch Board group a rider belongs in.
+
+    on_delivery: holds goods (Out for Delivery, Arrived or Failed).
+    off_duty: otherwise, availability Off duty / On Break / Unavailable / none.
+    assigned: otherwise, has Assigned or Accepted jobs.
+    available: none of the above.
+    Assignability is unchanged: it still depends on availability only.
+    """
+    status = ra.availability_of(avail)
+    holding = [j for j in jobs if j.status in HOLDING_STATUSES]
+    waiting = [j for j in jobs if j.status in WAITING_STATUSES]
+    if holding:
+        group = "on_delivery"
+    elif status in ra.NOT_ASSIGNABLE:
+        group = "off_duty"
+    elif waiting:
+        group = "assigned"
+    else:
+        group = "available"
+    return {
+        "board_group": group,
+        "holding_jobs": [{"name": j.name, "status": j.status} for j in holding],
+        "assigned_count": len(waiting),
+        # Busy without goods, or goods without Busy: the record is out of step.
+        "availability_mismatch": (status == ra.BUSY) != bool(holding),
+    }
+
+
 def _job_counts_by_status(filters=None):
     rows = frappe.get_all(
         "Delivery Job",
@@ -169,14 +235,16 @@ def get_command_center_summary(frm=None, to=None, company=None, branch=None):
         riders = [r for r in riders if not r.company or r.company == company]
 
     avail_map = _latest_availability()
+    jobs_map = _rider_jobs_map(riders)
     avail_counts = {"Available": 0, "Busy": 0, "On Break": 0, "Offline": 0, "Unavailable": 0}
+    group_counts = dict.fromkeys(BOARD_GROUPS, 0)
     riders_with_location = 0
     for r in riders:
         a = avail_map.get(r.name)
-        st = (a or {}).get("availability_status") or "Offline"
-        key = st if st in avail_counts else "Offline"
-        avail_counts[key] += 1
-        if a and a.get("last_location_latitude") is not None:
+        st = ra.availability_of(a)
+        avail_counts[st if st in avail_counts else "Offline"] += 1
+        group_counts[_board_state(a, jobs_map.get(r.name, []))["board_group"]] += 1
+        if a and _valid_latlng(a.get("last_location_latitude"), a.get("last_location_longitude")):
             riders_with_location += 1
 
     job_filters = {"scheduled_date": ["between", [frm, to]]}
@@ -251,7 +319,12 @@ def get_command_center_summary(frm=None, to=None, company=None, branch=None):
         "period": {"from": str(frm), "to": str(to)},
         "kpis": {
             "total_riders": len(riders),
-            "available_riders": avail_counts["Available"],
+            # Board groups (Dispatch Board): what the tiles show.
+            "available_riders": group_counts["available"],
+            "assigned_riders": group_counts["assigned"],
+            "on_delivery_riders": group_counts["on_delivery"],
+            "off_duty_riders": group_counts["off_duty"],
+            # Raw availability counts, kept for existing callers.
             "busy_riders": avail_counts["Busy"] + avail_counts["Unavailable"],
             "offline_riders": avail_counts["Offline"] + avail_counts["On Break"],
             "active_deliveries": active_jobs,
@@ -292,21 +365,9 @@ def get_live_rider_locations():
     )
     avail_map = _latest_availability()
     gps_by_employee = _latest_gps_for_riders()
-    emp_to_rider = {r.employee: r.name for r in riders if r.employee}
-
-    # Active jobs per rider (for status + current delivery)
-    active_jobs = frappe.get_all(
-        "Delivery Job",
-        filters={"status": ["in", ACTIVE_JOB_STATUSES]},
-        fields=["name", "rider_profile", "driver", "vehicle", "status",
-                "delivery_batch", "sla_status", "delay_minutes", "priority",
-                "customer_name", "latitude", "longitude"],
-    )
-    job_by_rider = {}
-    for j in active_jobs:
-        key = j.rider_profile or emp_to_rider.get(j.driver)
-        if key and key not in job_by_rider:
-            job_by_rider[key] = j
+    jobs_map = _rider_jobs_map(riders, extra_fields=(
+        "vehicle", "delivery_batch", "sla_status", "delay_minutes", "priority",
+        "customer_name", "latitude", "longitude"))
 
     vehicles = {
         v.name: v for v in frappe.get_all(
@@ -318,15 +379,23 @@ def get_live_rider_locations():
     for r in riders:
         a = avail_map.get(r.name) or {}
         gps = gps_by_employee.get(r.employee) or {}
-        job = job_by_rider.get(r.name)
+        rider_jobs = jobs_map.get(r.name, [])
+        state = _board_state(a, rider_jobs)
+        # Current job: the one holding goods first, else the first assigned one.
+        job = next((j for j in rider_jobs if j.status in HOLDING_STATUSES), None) or (
+            rider_jobs[0] if rider_jobs else None)
 
         lat = gps.get("latitude") if gps.get("latitude") is not None else a.get("last_location_latitude")
         lng = gps.get("longitude") if gps.get("longitude") is not None else a.get("last_location_longitude")
-        # Marker status is the availability; an on-road job refines it.
-        # Staleness only fades the marker (stale / last_seen).
+        # Marker status follows the board group; staleness only fades the
+        # marker (stale / last_seen).
         display_status, stale, seen = _rider_live_status(a, gps)
-        if job and job.status in lc.ON_ROAD_STATUSES:
+        if state["board_group"] == "on_delivery":
             display_status = "Delayed" if (job.delay_minutes or 0) > 0 or job.sla_status == "Breached" else "On Delivery"
+        elif state["board_group"] == "assigned":
+            display_status = "Assigned"
+        elif state["board_group"] == "available":
+            display_status = "Available"
 
         vehicle_name = (job.vehicle if job else None) or r.default_vehicle
         veh = vehicles.get(vehicle_name) or {}
@@ -339,6 +408,7 @@ def get_live_rider_locations():
             "availability_status": ra.availability_of(a),
             "status": display_status,
             "stale": stale,
+            **state,
             "latitude": lat,
             "longitude": lng,
             "last_updated": _str_or_none(seen),
@@ -495,6 +565,27 @@ def get_active_delivery_locations():
 
 
 # ---------------------------------------------------------------------------
+# Map defaults
+# ---------------------------------------------------------------------------
+
+# Used when there's nothing valid to show and no store location is set.
+NAIROBI = {"lat": -1.2921, "lng": 36.8219, "zoom": 12}
+
+
+@frappe.whitelist()
+@jwt_required
+@role_required(*MANAGER_ROLES)
+def get_map_defaults():
+    """Where maps centre when they have no valid markers: the store
+    (Delivery Settings store_latitude / store_longitude), else Nairobi."""
+    _manager_guard()
+    lat, lng = (frappe.db.get_single_value("Delivery Settings", f)
+                for f in ("store_latitude", "store_longitude"))
+    store = {"lat": lat, "lng": lng} if _valid_latlng(lat, lng) else None
+    return {"success_key": 1, "store": store, "fallback": NAIROBI, "zoom": NAIROBI["zoom"]}
+
+
+# ---------------------------------------------------------------------------
 # Dispatch board
 # ---------------------------------------------------------------------------
 
@@ -523,21 +614,13 @@ def _rider_rows(only=None):
     )
     avail_map = _latest_availability()
     gps_by_employee = _latest_gps_for_riders()
-    active_jobs = frappe.get_all(
-        "Delivery Job",
-        filters={"status": ["in", ACTIVE_JOB_STATUSES]},
-        fields=["name", "rider_profile", "driver", "status"],
-    )
-    emp_to_rider = {r.employee: r.name for r in riders if r.employee}
-    jobs_by_rider = {}
+    # Includes Failed: the rider still holds those goods.
+    jobs_by_rider = _rider_jobs_map(riders)
     # Mirrors DeliveryJob._apply_assignment's one-active-job rule.
-    one_active_holders = set()
-    for j in active_jobs:
-        key = j.rider_profile or emp_to_rider.get(j.driver)
-        if key:
-            jobs_by_rider.setdefault(key, []).append(j.name)
-        if j.rider_profile and j.status in lc.ACTIVE_STATUSES:
-            one_active_holders.add(j.rider_profile)
+    one_active_holders = {
+        j.rider_profile for jobs in jobs_by_rider.values() for j in jobs
+        if j.rider_profile and j.status in lc.ACTIVE_STATUSES
+    }
     allow_multiple = frappe.db.get_single_value("Delivery Settings", "allow_multiple_active_deliveries")
 
     vehicles = {
@@ -560,7 +643,8 @@ def _rider_rows(only=None):
         st = ra.availability_of(a)
         vehicle = active_assign.get(r.name) or r.default_vehicle
         veh = vehicles.get(vehicle) or {}
-        jobs = jobs_by_rider.get(r.name, [])
+        rider_jobs = jobs_by_rider.get(r.name, [])
+        jobs = [j.name for j in rider_jobs]
         _, stale, seen = _rider_live_status(a, gps_by_employee.get(r.employee))
         out.append({
             "rider": r.name,
@@ -572,6 +656,7 @@ def _rider_rows(only=None):
             "has_active_jobs": bool(jobs),
             "active_job_count": len(jobs),
             "active_jobs": jobs[:5],
+            **_board_state(a, rider_jobs),
             "vehicle": vehicle,
             "vehicle_type": veh.get("vehicle_type"),
             "license_plate": veh.get("license_plate"),

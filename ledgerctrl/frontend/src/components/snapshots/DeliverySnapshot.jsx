@@ -3,6 +3,7 @@ import L from 'leaflet'
 import { useRef } from 'react'
 import { Modal, Badge, Spinner, EmptyState, SectionTitle, Field } from '../ui'
 import { services } from '../../lib/services'
+import { validPoints, applyDefaultView } from '../../lib/geo'
 import { useAuth } from '../../context/AuthContext'
 import {
   fmtDate, fmtDateTime, fmtTime, fmtRelative, fmtMoney, fmtNum, fmtDuration,
@@ -244,7 +245,7 @@ function RouteMap({ route }) {
   const mapRef = useRef(null)
   useEffect(() => {
     if (!ref.current || mapRef.current) return
-    const pts = (route.points || []).map(p => [p.latitude, p.longitude])
+    const pts = validPoints((route.points || []).map(p => [p.latitude, p.longitude]))
     const map = L.map(ref.current, { zoomControl: true, attributionControl: false })
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(map)
     mapRef.current = map
@@ -255,10 +256,8 @@ function RouteMap({ route }) {
           L.circleMarker(p, { radius: 6, color: '#fff', weight: 2, fillColor: i === 0 ? '#10b981' : '#f43f5e', fillOpacity: 1 }).addTo(map)
         }
       })
-      map.fitBounds(L.latLngBounds(pts).pad(0.2))
-    } else {
-      map.setView([0, 20], 2)
     }
+    applyDefaultView(map, pts, { pad: 0.2 })
     setTimeout(() => map.invalidateSize(), 50)
     return () => { map.remove(); mapRef.current = null }
   }, [route])

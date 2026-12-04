@@ -5,9 +5,9 @@ import {
   ZoomIn, ZoomOut, LocateFixed, Maximize2, Minimize2, Layers, Filter,
   Eye, EyeOff, Bike, Truck, Package, Route as RouteIcon, X,
 } from 'lucide-react'
-import { riderStatusColor } from '../../lib/status'
 import { initials, fmtRelative, fmtNum } from '../../lib/format'
 import { services } from '../../lib/services'
+import { isValidLatLng, validPoints, applyDefaultView, defaultCenter, loadMapDefaults } from '../../lib/geo'
 
 const TILE_LAYERS = {
   street: {
@@ -23,12 +23,19 @@ const TILE_LAYERS = {
 }
 
 const STATUS_LABEL = {
-  Available: 'Available', 'On Delivery': 'On delivery', Busy: 'Busy',
+  Available: 'Available', Assigned: 'Assigned (not left yet)', 'On Delivery': 'On delivery', Busy: 'Busy',
   'On Break': 'On break', Offline: 'Off duty', Delayed: 'Delayed',
 }
 
+// Marker fill per rider status (inline CSS needs real colours, not Tailwind
+// classes). Keep in step with the legend below.
+const MARKER_COLORS = {
+  Available: '#10b981', Assigned: '#0d9488', 'On Delivery': '#3b82f6', Delayed: '#f43f5e',
+  Busy: '#f59e0b', 'On Break': '#8b5cf6', Offline: '#94a3b8', Unavailable: '#94a3b8',
+}
+
 function riderIcon(r) {
-  const color = riderStatusColor(r.status)
+  const color = MARKER_COLORS[r.status] || '#94a3b8'
   // Location age only fades the marker; the colour is the availability.
   const border = r.stale ? '#f97316' : '#fff'
   return L.divIcon({
@@ -112,11 +119,19 @@ export default function LiveMap({
   // init map once
   useEffect(() => {
     if (mapRef.current || !containerRef.current) return
+    const start = defaultCenter() // store location, else Nairobi
     const map = L.map(containerRef.current, {
       zoomControl: false,
       attributionControl: true,
-    }).setView([ -1.286389, 36.817223 ], 6) // Nairobi default
+    }).setView(start.center, start.zoom)
     mapRef.current = map
+    // Once the store location is known, recentre unless real markers were fitted.
+    loadMapDefaults().then(() => {
+      if (mapRef.current && !layersRef.current._fitDone) {
+        const c = defaultCenter()
+        mapRef.current.setView(c.center, c.zoom)
+      }
+    })
 
     tileRef.current = L.tileLayer(TILE_LAYERS.street.url, {
       attribution: TILE_LAYERS.street.attribution,
@@ -184,7 +199,7 @@ export default function LiveMap({
     rl.clearLayers()
     if (showRiders) {
       filteredRiders.forEach(r => {
-        if (r.latitude == null || r.longitude == null) return
+        if (!isValidLatLng(r.latitude, r.longitude)) return
         const m = L.marker([r.latitude, r.longitude], { icon: riderIcon(r) })
         m.bindPopup(`
           <div style="min-width:160px;font-family:inherit">
@@ -202,7 +217,7 @@ export default function LiveMap({
     dl.clearLayers()
     if (showDeliveries) {
       filteredDeliveries.forEach(d => {
-        if (d.latitude == null || d.longitude == null) return
+        if (!isValidLatLng(d.latitude, d.longitude)) return
         const m = L.marker([d.latitude, d.longitude], { icon: deliveryIcon(d) })
         m.bindPopup(`
           <div style="min-width:170px;font-family:inherit">
@@ -220,7 +235,7 @@ export default function LiveMap({
     vl.clearLayers()
     if (showVehicles) {
       vehicles.forEach(v => {
-        if (v.latitude == null || v.longitude == null) return
+        if (!isValidLatLng(v.latitude, v.longitude)) return
         const m = L.marker([v.latitude, v.longitude], { icon: vehicleIcon(v) })
         m.bindPopup(`
           <div style="min-width:160px;font-family:inherit">
@@ -237,7 +252,7 @@ export default function LiveMap({
     zl.clearLayers()
     if (showZones && filters.zone === '') {
       zones.forEach(z => {
-        if (z.latitude == null || z.longitude == null) return
+        if (!isValidLatLng(z.latitude, z.longitude)) return
         const circle = L.circle([z.latitude, z.longitude], {
           radius: (z.radius || 5) * 1000,
           color: '#6366f1', weight: 1.5, dashArray: '6 6',
@@ -257,13 +272,12 @@ export default function LiveMap({
 
     // fit bounds once when data first arrives
     if (!layersRef.current._fitDone) {
-      const pts = []
-      filteredRiders.forEach(r => r.latitude != null && pts.push([r.latitude, r.longitude]))
-      filteredDeliveries.forEach(d => d.latitude != null && pts.push([d.latitude, d.longitude]))
-      if (pts.length) {
-        map.fitBounds(L.latLngBounds(pts).pad(0.15))
-        layersRef.current._fitDone = true
-      }
+      const pts = validPoints([
+        ...filteredRiders.map(r => [r.latitude, r.longitude]),
+        ...filteredDeliveries.map(d => [d.latitude, d.longitude]),
+      ])
+      // Only real markers are fitted; otherwise the map stays on the store.
+      if (pts.length && applyDefaultView(map, pts)) layersRef.current._fitDone = true
     }
   }, [filteredRiders, filteredDeliveries, vehicles, zones, showRiders, showDeliveries, showVehicles, showZones, filters.zone, onRiderClick, onDeliveryClick, onVehicleClick])
 
@@ -281,12 +295,12 @@ export default function LiveMap({
     let cancelled = false
     services.deliveryRoute(jobName).then(res => {
       if (cancelled || !mapRef.current) return
-      const pts = (res.points || []).map(p => [p.latitude, p.longitude])
+      const pts = validPoints((res.points || []).map(p => [p.latitude, p.longitude]))
       if (pts.length > 1) {
         L.polyline(pts, { color: '#0ea5e9', weight: 4, opacity: 0.75 }).addTo(routeLayer)
       }
       const job = res.job || {}
-      if (job.latitude != null && job.longitude != null) {
+      if (isValidLatLng(job.latitude, job.longitude)) {
         L.marker([job.latitude, job.longitude], {
           icon: L.divIcon({
             className: 'lc-marker',
@@ -312,11 +326,10 @@ export default function LiveMap({
   const fitAll = useCallback(() => {
     const map = mapRef.current
     if (!map) return
-    const pts = []
-    riders.forEach(r => r.latitude != null && pts.push([r.latitude, r.longitude]))
-    deliveries.forEach(d => d.latitude != null && pts.push([d.latitude, d.longitude]))
-    if (pts.length) map.flyToBounds(L.latLngBounds(pts).pad(0.15), { duration: 0.6 })
-    else map.setView([0, 20], 2)
+    applyDefaultView(map, [
+      ...riders.map(r => [r.latitude, r.longitude]),
+      ...deliveries.map(d => [d.latitude, d.longitude]),
+    ], { animate: true })
   }, [riders, deliveries])
 
   const toggleFullscreen = useCallback(() => {
@@ -428,7 +441,7 @@ export default function LiveMap({
             <button onClick={() => setLegendOpen(false)} className="text-slate-400 hover:text-slate-600"><X size={12} /></button>
           </div>
           <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-[11px] text-slate-600">
-            {Object.entries({ Available: '#10b981', 'On Delivery': '#3b82f6', Busy: '#f59e0b', 'On Break': '#8b5cf6', 'Off duty': '#94a3b8', Delayed: '#f43f5e' }).map(([k, c]) => (
+            {Object.entries({ Available: '#10b981', Assigned: '#0d9488', 'On delivery': '#3b82f6', 'On break': '#8b5cf6', 'Off duty': '#94a3b8', Delayed: '#f43f5e' }).map(([k, c]) => (
               <span key={k} className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full" style={{ background: c }} />{k}</span>
             ))}
             <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full border-2 border-orange-500 opacity-60" />Not seen 10+ min</span>

@@ -7,6 +7,7 @@ import {
 } from 'lucide-react'
 import { Modal, Badge, Spinner, EmptyState, SectionTitle, Field, KpiCard } from '../ui'
 import { services } from '../../lib/services'
+import { isValidLatLng, applyDefaultView } from '../../lib/geo'
 import { useAuth } from '../../context/AuthContext'
 import { useNavigate } from 'react-router-dom'
 import {
@@ -295,20 +296,18 @@ function MiniMap({ snap }) {
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(map)
     mapRef.current = map
     const pts = []
-    if (snap.live?.latitude != null) {
+    if (isValidLatLng(snap.live?.latitude, snap.live?.longitude)) {
       L.marker([snap.live.latitude, snap.live.longitude], {
         icon: L.divIcon({ className: 'lc-marker', html: `<div style="width:16px;height:16px;border-radius:9999px;background:#3b82f6;border:3px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.4)"></div>`, iconSize: [16, 16], iconAnchor: [8, 8] }),
       }).addTo(map); pts.push([snap.live.latitude, snap.live.longitude])
     }
-    if (snap.current_job?.latitude != null) {
+    if (isValidLatLng(snap.current_job?.latitude, snap.current_job?.longitude)) {
       L.marker([snap.current_job.latitude, snap.current_job.longitude], {
         icon: L.divIcon({ className: 'lc-marker', html: `<div style="width:16px;height:16px;border-radius:9999px;background:#f43f5e;border:3px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.4)"></div>`, iconSize: [16, 16], iconAnchor: [8, 8] }),
       }).addTo(map); pts.push([snap.current_job.latitude, snap.current_job.longitude])
-      L.polyline(pts, { color: '#94a3b8', weight: 2, dashArray: '4 4' }).addTo(map)
+      if (pts.length > 1) L.polyline(pts, { color: '#94a3b8', weight: 2, dashArray: '4 4' }).addTo(map)
     }
-    if (pts.length === 1) map.setView(pts[0], 13)
-    else if (pts.length > 1) map.fitBounds(L.latLngBounds(pts).pad(0.3))
-    else map.setView([0, 20], 2)
+    applyDefaultView(map, pts, { pad: 0.3 })
     setTimeout(() => map.invalidateSize(), 50)
     return () => { map.remove(); mapRef.current = null }
   }, [snap])

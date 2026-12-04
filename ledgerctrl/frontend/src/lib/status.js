@@ -33,6 +33,7 @@ export const RUN_STATUS_COLORS = {
 
 export const RIDER_STATUS_COLORS = {
   Available: 'bg-emerald-500',
+  Assigned: 'bg-teal-600',
   'On Delivery': 'bg-blue-500',
   Busy: 'bg-amber-500',
   'On Break': 'bg-violet-500',
