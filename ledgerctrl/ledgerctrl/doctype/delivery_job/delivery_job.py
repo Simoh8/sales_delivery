@@ -238,6 +238,7 @@ class DeliveryJob(Document):
                 "assigned_at": now,
                 "assigned_via": assigned_via,
                 "assignment_status": "Assigned",
+                "reason_for_change": reason,
             }).insert(ignore_permissions=True)
             return
 

@@ -8,12 +8,12 @@ import {
   jobStatusColor, availabilityColor, availabilityLabel, priorityColor, MANUAL_AVAILABILITY,
 } from '../lib/status'
 import { withValidLatLng } from '../lib/geo'
+import { sortRiderOptions, riderOptionLabel } from '../lib/riders'
 import { Bike, Package, CheckCircle2, RefreshCw, AlertTriangle } from 'lucide-react'
 
 // Availability is what the rider or a dispatcher set (Busy comes from the
 // lifecycle). How long ago the rider was last seen is shown separately and
 // never affects who can be assigned.
-const ASSIGNABLE = new Set(['Available', 'Busy'])
 // Mini-map marker status per board group (off duty uses the availability).
 const MAP_STATUS = { available: 'Available', assigned: 'Assigned', on_delivery: 'On Delivery' }
 
@@ -58,7 +58,6 @@ export default function Dispatch() {
   const assignedRiders = byGroup('assigned')
   const onDeliveryRiders = byGroup('on_delivery')
   const offRiders = byGroup('off_duty')
-  const assignable = riders.filter(r => ASSIGNABLE.has(r.availability_status))
 
   const assign = async (jobName, rider) => {
     if (!rider) return
@@ -80,7 +79,9 @@ export default function Dispatch() {
     setBusyRider(r.rider)
     try {
       await services.setRiderAvailability(r.rider, status)
-      showToast(true, `${r.rider_name} is now ${availabilityLabel(status)}`)
+      const stillHolds = status !== 'Available' && r.assigned_count > 0
+        ? ` Still holds ${r.assigned_count} assigned job(s); unassign them if they won't deliver.` : ''
+      showToast(true, `${r.rider_name} is now ${availabilityLabel(status)}.${stillHolds}`)
       await load()
     } catch (e) {
       showToast(false, `${r.rider_name}: ${e.message}`)
@@ -157,15 +158,11 @@ export default function Dispatch() {
                       className="h-7 min-w-0 flex-1 rounded border border-slate-200 px-1.5 text-[11px]"
                     >
                       <option value="">Assign to…</option>
-                      {assignable.map(r => {
-                        // Runs are exempt from the one-active-job rule; standalone jobs aren't.
-                        const blocked = !j.delivery_batch && !r.can_take_standalone
-                        return (
-                          <option key={r.rider} value={r.rider} disabled={blocked}>
-                            {r.rider_name}{r.availability_status === 'Busy' ? ' (busy)' : ''}{blocked ? ' — has active job' : ''}
-                          </option>
-                        )
-                      })}
+                      {sortRiderOptions(riders, j).map(({ r, opt }) => (
+                        <option key={r.rider} value={r.rider} disabled={opt.disabled}>
+                          {riderOptionLabel(r, opt)}
+                        </option>
+                      ))}
                     </select>
                     <button
                       onClick={() => assign(j.name, selectedJobs[j.name])}
@@ -231,6 +228,8 @@ function RiderGroup({ title, tone, riders, dim, busyRider, onSet }) {
 
 function RiderRow({ r, saving, onSet }) {
   const onDelivery = r.board_group === 'on_delivery'
+  const assigned = r.board_group === 'assigned'
+  const offWithJobs = r.board_group === 'off_duty' && r.assigned_count > 0
   return (
     <div className="rounded-lg border border-slate-200 bg-white px-2.5 py-2">
       <div className="flex items-center gap-2.5">
@@ -238,33 +237,45 @@ function RiderRow({ r, saving, onSet }) {
           {(r.rider_name || '?').slice(0, 1).toUpperCase()}
         </div>
         <div className="min-w-0 flex-1">
-          <div className="truncate text-xs font-medium text-slate-800">{r.rider_name}</div>
+          <div className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate text-xs font-medium text-slate-800">{r.rider_name}</span>
+            {assigned && (
+              <Badge className="shrink-0 border-teal-200 bg-teal-50 text-teal-700">
+                Assigned · {r.assigned_count}
+              </Badge>
+            )}
+            {onDelivery && (
+              <Badge className="shrink-0 border-blue-200 bg-blue-50 text-blue-700">On delivery</Badge>
+            )}
+          </div>
           <div className="truncate text-[10px] text-slate-400">{r.license_plate || r.vehicle_type || ''}</div>
         </div>
-        {onDelivery ? (
-          <Badge className="border-blue-200 bg-blue-50 text-blue-700">On delivery</Badge>
-        ) : (
-          <select
-            value={r.availability_status === 'Unavailable' ? '' : (r.availability_status || 'Offline')}
-            disabled={saving}
-            onChange={e => onSet(r, e.target.value)}
-            title="Set availability"
-            className={`h-6 rounded border px-1 text-[10px] font-medium disabled:opacity-50 ${availabilityColor(r.availability_status)}`}
-          >
-            {r.availability_status === 'Unavailable' && <option value="">Unavailable</option>}
-            {MANUAL_AVAILABILITY.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-          </select>
+        {!onDelivery && (
+          // Availability, not job state: Assigned/Accepted jobs never block changing it.
+          <label className="flex shrink-0 flex-col items-end">
+            <span className="text-[9px] font-medium uppercase tracking-wide text-slate-400">Availability</span>
+            <select
+              aria-label="Availability"
+              value={r.availability_status === 'Unavailable' ? '' : (r.availability_status || 'Offline')}
+              disabled={saving}
+              onChange={e => onSet(r, e.target.value)}
+              className={`h-6 rounded border px-1 text-[10px] font-medium disabled:opacity-50 ${availabilityColor(r.availability_status)}`}
+            >
+              {r.availability_status === 'Unavailable' && <option value="">Unavailable</option>}
+              {MANUAL_AVAILABILITY.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </select>
+          </label>
         )}
       </div>
       <div className="pl-[42px] text-[10px]">
         {onDelivery && (r.holding_jobs || []).map(j => (
           <div key={j.name} className="mt-1 text-blue-700">
-            {j.name}: {j.status}{j.status === 'Failed' ? ' (returning goods)' : ''}
+            {j.name}: {j.status}{j.status === 'Failed' ? ' · returning goods' : ''}
           </div>
         ))}
-        {r.assigned_count > 0 && (
-          <div className="mt-1 text-teal-700">
-            {r.assigned_count} assigned{r.board_group === 'assigned' ? ', not left yet' : ''}
+        {offWithJobs && (
+          <div className="mt-1 text-amber-600">
+            Still holds {r.assigned_count} assigned job(s); unassign them if they won't deliver.
           </div>
         )}
         {r.availability_mismatch && (
@@ -274,7 +285,7 @@ function RiderRow({ r, saving, onSet }) {
         )}
       </div>
       <div className={`mt-1 pl-[42px] text-[10px] ${r.stale ? 'text-orange-600' : 'text-slate-400'}`}>
-        Last seen {r.last_seen ? fmtRelative(r.last_seen) : 'never'}
+        {r.last_seen ? `Last seen ${fmtRelative(r.last_seen)}` : 'Never seen'}
       </div>
     </div>
   )

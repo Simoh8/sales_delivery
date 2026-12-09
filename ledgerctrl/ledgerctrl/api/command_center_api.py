@@ -646,7 +646,7 @@ def _rider_rows(only=None):
         veh = vehicles.get(vehicle) or {}
         rider_jobs = jobs_by_rider.get(r.name, [])
         jobs = [j.name for j in rider_jobs]
-        _, stale, seen = _rider_live_status(a, gps_by_employee.get(r.employee))
+        stale, seen = _rider_live_status(a, gps_by_employee.get(r.employee))[1:]
         out.append({
             "rider": r.name,
             "rider_name": r.rider_name,
@@ -1480,6 +1480,57 @@ def _staff_transition(delivery_job, new_status, reason=None, notes=None):
 def unassign_delivery(delivery_job, reason=None):
     """Take an Assigned or Accepted job back to Pending Dispatch."""
     return _staff_transition(delivery_job, lc.PENDING_DISPATCH, reason=reason or "Unassigned by dispatcher")
+
+
+@frappe.whitelist()
+@jwt_required
+@role_required(*MANAGER_ROLES)
+def reassign_delivery(delivery_job, rider, vehicle=None, reason=None):
+    """Move an Assigned or Accepted job to another rider in one step.
+
+    Unassign (back to Pending Dispatch) and assign run in a single database
+    transaction through DeliveryJob.transition. If the new assignment is
+    refused (rider off duty, one-active-job rule, vehicle, ...), everything
+    is rolled back: the job stays with its original rider and no Assignment
+    History is written. Dispatchers, supervisors and managers only.
+    """
+    _manager_guard()
+    if not set(frappe.get_roles()) & set(AVAILABILITY_EDITOR_ROLES):
+        frappe.local.response.http_status_code = 403
+        frappe.throw(_("Only dispatchers and delivery managers can reassign deliveries"),
+                     frappe.PermissionError)
+    actor = lc.require_staff_actor_role()
+    job = frappe.db.get_value("Delivery Job", delivery_job, ["name", "status", "rider_profile"], as_dict=True)
+    if not job:
+        frappe.throw(_("Delivery Job {0} not found").format(delivery_job), frappe.DoesNotExistError)
+    if job.status not in (lc.ASSIGNED, lc.ACCEPTED):
+        frappe.throw(
+            _("Only {0} or {1} deliveries can be reassigned (this one is {2})")
+            .format(lc.ASSIGNED, lc.ACCEPTED, job.status),
+            lc.InvalidTransitionError,
+        )
+    if not rider:
+        frappe.throw(_("Choose a rider to reassign the delivery to"))
+    if rider == job.rider_profile:
+        frappe.throw(_("The delivery is already assigned to this rider"))
+
+    reason = (reason or "").strip() or "Reassigned by dispatcher"
+    savepoint = "reassign_delivery"
+    frappe.db.savepoint(savepoint)
+    try:
+        doc = frappe.get_doc("Delivery Job", delivery_job)
+        doc.transition(lc.PENDING_DISPATCH, actor_role=actor, reason=reason)
+        vehicle = _validate_assignment(delivery_job, rider, vehicle)[2]
+        doc = frappe.get_doc("Delivery Job", delivery_job)
+        result = doc.transition(lc.ASSIGNED, actor_role=actor, rider_profile=rider,
+                                vehicle=vehicle, reason=reason)
+    except Exception:
+        frappe.db.rollback(save_point=savepoint)
+        raise
+    frappe.db.commit()
+    return {"success_key": 1, "ok": True, "delivery_job": delivery_job,
+            "from_rider": job.rider_profile, "rider": rider, "vehicle": doc.vehicle,
+            "status": doc.status, "job": lc.job_summary(doc), "event_id": result.event}
 
 
 @frappe.whitelist()

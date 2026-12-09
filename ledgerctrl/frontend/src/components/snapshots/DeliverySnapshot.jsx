@@ -8,7 +8,8 @@ import { useAuth } from '../../context/AuthContext'
 import {
   fmtDate, fmtDateTime, fmtTime, fmtRelative, fmtMoney, fmtNum, fmtDuration,
 } from '../../lib/format'
-import { jobStatusColor, slaColor, priorityColor, TERMINAL_JOB_STATUSES, availabilityLabel } from '../../lib/status'
+import { jobStatusColor, slaColor, priorityColor } from '../../lib/status'
+import { sortRiderOptions, riderOptionLabel } from '../../lib/riders'
 import { Package, MapPin, User, Truck, Route as RouteIcon, Camera, FileCheck } from 'lucide-react'
 
 export default function DeliverySnapshot({ open, jobName, onClose }) {
@@ -22,8 +23,8 @@ export default function DeliverySnapshot({ open, jobName, onClose }) {
   const [overrideOpen, setOverrideOpen] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
 
-  const canManage = hasRole('Delivery Manager', 'Delivery Dispatcher', 'Delivery Supervisor', 'System Manager', 'Fleet Manager')
-  const isTerminal = TERMINAL_JOB_STATUSES.includes(snap?.job?.status) || snap?.job?.status === 'Failed'
+  // Reassign only before the rider leaves with the goods.
+  const canReassign = ['Assigned', 'Accepted'].includes(snap?.job?.status)
   // Server also checks: dispatcher, supervisor or manager roles only.
   const canOverride = hasRole('Delivery Manager', 'Delivery Dispatcher', 'Delivery Supervisor', 'System Manager')
 
@@ -84,7 +85,7 @@ export default function DeliverySnapshot({ open, jobName, onClose }) {
                     Allow without code
                   </button>
                 )}
-                {canManage && !isTerminal && (
+                {canOverride && canReassign && (
                   <button onClick={() => setReassignOpen(true)} className="rounded-md bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-slate-700">Reassign</button>
                 )}
               </div>
@@ -250,7 +251,8 @@ export default function DeliverySnapshot({ open, jobName, onClose }) {
       ) : null}
 
       {reassignOpen && jobName && (
-        <ReassignDialog jobName={jobName} onClose={() => setReassignOpen(false)} />
+        <ReassignDialog job={snap?.job} onClose={() => setReassignOpen(false)}
+          onDone={() => { setReassignOpen(false); setReloadKey(k => k + 1) }} />
       )}
       {overrideOpen && (
         <OverrideDialog jobName={jobName} onClose={() => setOverrideOpen(false)}
@@ -291,9 +293,11 @@ function RouteMap({ route }) {
   )
 }
 
-function ReassignDialog({ jobName, onClose }) {
+function ReassignDialog({ job, onClose, onDone }) {
+  const jobName = job?.name
   const [riders, setRiders] = useState(null)
   const [selected, setSelected] = useState('')
+  const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState(null)
 
@@ -301,34 +305,43 @@ function ReassignDialog({ jobName, onClose }) {
     services.availableRiders().then(r => setRiders(r.riders || [])).catch(() => setRiders([]))
   }, [])
 
-  const doAssign = async () => {
+  // One server call: unassign + assign in a single transaction. If the new
+  // rider is refused, the job stays with its current rider.
+  const doReassign = async () => {
     setBusy(true); setMsg(null)
     try {
-      // release current assignment first (server rejects assigning an assigned job)
-      try { await services.unassignDelivery(jobName, 'Reassigned via command center') } catch { /* may be unassigned */ }
-      await services.assignDelivery(jobName, selected)
-      setMsg({ ok: true, text: `Assigned to ${selected}` })
-      setTimeout(onClose, 1000)
-    } catch (e) { setMsg({ ok: false, text: e.message }) }
-    finally { setBusy(false) }
+      await services.reassignDelivery(jobName, selected, reason.trim() || undefined)
+      const name = (riders || []).find(r => r.rider === selected)?.rider_name || selected
+      setMsg({ ok: true, text: `Reassigned to ${name}` })
+      setTimeout(onDone, 800)
+    } catch (e) {
+      setMsg({ ok: false, text: `${e.message} The delivery stays with its current rider.` })
+    } finally { setBusy(false) }
   }
+
+  const options = sortRiderOptions(riders, { delivery_batch: job?.delivery_batch, rider_profile: job?.rider_profile })
 
   return (
     <Modal open onClose={onClose} title={`Reassign ${jobName}`} width="max-w-md">
       <div className="space-y-3 p-5">
         <select value={selected} onChange={e => setSelected(e.target.value)} className="h-9 w-full rounded-md border border-slate-200 px-2 text-sm">
           <option value="">Select rider…</option>
-          {(riders || []).filter(r => r.eligible).map(r => (
-            <option key={r.rider} value={r.rider}>
-              {r.rider_name} · {availabilityLabel(r.availability_status)}{r.license_plate ? ` · ${r.license_plate}` : ''}{!r.can_take_standalone ? ' · has active job' : ''}
+          {options.map(({ r, opt }) => (
+            <option key={r.rider} value={r.rider} disabled={opt.disabled}>
+              {riderOptionLabel(r, opt, r.license_plate ? ` · ${r.license_plate}` : '')}
             </option>
           ))}
         </select>
+        <input
+          value={reason} onChange={e => setReason(e.target.value)}
+          placeholder="Reason (optional)"
+          className="h-9 w-full rounded-md border border-slate-200 px-2 text-sm"
+        />
         {msg && <div className={`rounded-md px-3 py-2 text-xs ${msg.ok ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}`}>{msg.text}</div>}
         <div className="flex justify-end gap-2">
           <button onClick={onClose} className="rounded-md border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600">Cancel</button>
-          <button onClick={doAssign} disabled={!selected || busy} className="rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-40">
-            {busy ? 'Assigning…' : 'Assign'}
+          <button onClick={doReassign} disabled={!selected || busy} className="rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-40">
+            {busy ? 'Reassigning…' : 'Reassign'}
           </button>
         </div>
       </div>
