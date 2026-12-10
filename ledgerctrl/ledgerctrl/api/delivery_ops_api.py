@@ -80,7 +80,8 @@ def submit_proof_of_delivery(delivery_job=None, client_event_id=None, outcome=lc
                              otp=None, recipient_name=None, recipient_phone=None,
                              notes=None, lat=None, lng=None, device_time=None,
                              customer_signature=None, delivery_photograph=None,
-                             delivery_attempt=None, received_by=None, idempotency_key=None):
+                             delivery_attempt=None, received_by=None, idempotency_key=None,
+                             photo_urls=None, signature_url=None, items=None):
     """Complete an Arrived job with proof of delivery: the only way to reach
     Delivered / Partially Delivered. See docs/rider_api_contract.md.
 
@@ -88,7 +89,14 @@ def submit_proof_of_delivery(delivery_job=None, client_event_id=None, outcome=lc
     delivery code (`otp`), else nothing when Delivery Settings > Require
     customer delivery code is off. Idempotent per client_event_id
     (`idempotency_key` is the old name). Never changes the Delivery Note.
+
+    Evidence: `photo_urls` (up to 3) and `signature_url` from upload_pod_file
+    (`delivery_photograph` / `customer_signature` are the old names).
+    Partially Delivered needs `items` = [{item, delivered_qty}] for every job
+    item; the rider then holds the undelivered items until they're returned.
     """
+    from ledgerctrl.ledgerctrl import pod_evidence
+
     client_event_id = client_event_id or idempotency_key
     missing = [n for n, v in (("delivery_job", delivery_job), ("client_event_id", client_event_id),
                               ("recipient_name", (recipient_name or "").strip())) if not v]
@@ -129,7 +137,16 @@ def submit_proof_of_delivery(delivery_job=None, client_event_id=None, outcome=lc
     if outcome not in lc.DELIVERED_STATUSES:
         frappe.throw(_("outcome must be one of: {0}").format(", ".join(lc.DELIVERED_STATUSES)))
 
+    # Evidence and quantities first: a missing photo never uses up a code attempt.
+    photos, signature = pod_evidence.evidence(
+        job_doc, photo_urls if photo_urls is not None else delivery_photograph,
+        signature_url or customer_signature)
+    lines = pod_evidence.item_quantities(job_doc, outcome, items)
+
     method, otp_record, override = otp_lib.check_for_completion(job_doc, otp)
+
+    # Before the transition, so rider availability sees the pending return.
+    pod_evidence.apply_item_quantities(delivery_job, lines, outcome)
 
     result = job_doc.transition(
         outcome,
@@ -152,8 +169,11 @@ def submit_proof_of_delivery(delivery_job=None, client_event_id=None, outcome=lc
         "delivery_timestamp": now,
         "gps_latitude": lat,
         "gps_longitude": lng,
-        "customer_signature": customer_signature,
-        "delivery_photograph": delivery_photograph,
+        "delivery_note": job_doc.delivery_note,
+        "customer_signature": signature,
+        "delivery_photograph": photos[0] if photos else None,
+        "photos": [{"file_url": u} for u in photos],
+        "items": lines,
         "verification_method": method,
         "delivery_otp": otp_record,
         "override_by": override.override_by if override else None,
@@ -169,7 +189,10 @@ def submit_proof_of_delivery(delivery_job=None, client_event_id=None, outcome=lc
         otp_lib.mark_verified(otp_record, pod.name)
     return {"success_key": 1, "ok": True, "job": lc.job_summary(job_doc), "event_id": result.event,
             "duplicate": False, "pod": pod.name, "verification_method": method,
-            "job_status": job_doc.status}
+            "job_status": job_doc.status,
+            "return_status": frappe.db.get_value("Delivery Job", delivery_job, "return_status") or None,
+            "items": [{"item": l["job_item"], "delivered_qty": l["delivered_qty"],
+                       "undelivered_qty": l["undelivered_qty"]} for l in lines]}
 
 
 @frappe.whitelist()

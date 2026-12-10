@@ -3,7 +3,7 @@ from functools import wraps
 
 import frappe
 from frappe import _
-from frappe.utils import now_datetime, nowdate, get_datetime
+from frappe.utils import cint, now_datetime, nowdate, get_datetime
 from ledgerctrl.ledgerctrl.api.decorators import jwt_required
 from ledgerctrl.ledgerctrl import lifecycle as lc
 from ledgerctrl.ledgerctrl.doctype.rider_availability import rider_availability as ra
@@ -57,7 +57,7 @@ def rider_endpoint(fn):
 
 def _error_body(e, params):
     """(http status, error, message, extra fields) for a known error, else None."""
-    if isinstance(e, otp_lib.DeliveryOtpError):
+    if isinstance(e, lc.ApiError):
         return e.http_status_code, e.error, str(e), dict(e.extra)
     if isinstance(e, frappe.PermissionError):
         return 403, "forbidden", str(e) or _("Not permitted"), {}
@@ -231,9 +231,12 @@ def apply_rider_action(delivery_job, action, client_event_id, device_time=None,
                               ("client_event_id", client_event_id)) if not v]
     if missing:
         frappe.throw(_("Missing required parameter(s): {0}").format(", ".join(missing)))
-    if action not in lc.RIDER_ACTIONS:
-        frappe.throw(_("Unknown action {0}. Use one of: {1}").format(action, ", ".join(lc.RIDER_ACTIONS)))
+    all_actions = [*lc.RIDER_ACTIONS, *lc.ITEM_ACTIONS]
+    if action not in all_actions:
+        frappe.throw(_("Unknown action {0}. Use one of: {1}").format(action, ", ".join(all_actions)))
     rider = _require_rider()
+    if action in lc.ITEM_ACTIONS:
+        return _apply_item_action(delivery_job, action, client_event_id, rider, notes=notes)
     new_status = lc.RIDER_ACTIONS[action]
 
     # A replay is answered from the original event, even after a reject has
@@ -269,12 +272,62 @@ def apply_rider_action(delivery_job, action, client_event_id, device_time=None,
             "duplicate": result.duplicate}
 
 
+def _apply_item_action(delivery_job, action, client_event_id, rider, notes=None):
+    """return_items: the rider confirms the undelivered items are back at the store."""
+    existing = lc.find_event(client_event_id)
+    if existing:
+        if (existing.delivery_job != delivery_job or existing.action != action
+                or existing.created_by != frappe.session.user):
+            frappe.throw(
+                _("client_event_id {0} was already used for a different action").format(client_event_id),
+                lc.ClientEventConflict,
+            )
+        return {"ok": True, "job": lc.job_summary(delivery_job), "event_id": existing.name,
+                "duplicate": True}
+    if not frappe.db.exists("Delivery Job", delivery_job):
+        frappe.throw(_("Delivery Job {0} not found").format(delivery_job), frappe.DoesNotExistError)
+    job = frappe.get_doc("Delivery Job", delivery_job)
+    if not lc.rider_owns_job(job, rider):
+        frappe.throw(_("Not authorized for this delivery"), frappe.PermissionError)
+    result = job.confirm_items_returned(actor_role=lc.RIDER, client_event_id=client_event_id, notes=notes)
+    return {"ok": True, "job": lc.job_summary(job.name), "event_id": result.event,
+            "duplicate": result.duplicate}
+
+
+@frappe.whitelist()
+@jwt_required
+@rider_endpoint
+def upload_pod_file(delivery_job=None, kind=None, file=None):
+    """Upload one proof-of-delivery photo or the customer's signature
+    (multipart form, file in the "file" field). Arrived jobs only, own job.
+
+    JPEG/PNG/WebP up to 5 MB (signatures: PNG). Stored as a private file on
+    the Delivery Job, re-saved without EXIF; photos are downscaled to 1600 px
+    on the longest side. Returns {ok, file_url, file_name, kind}.
+    """
+    from ledgerctrl.ledgerctrl import pod_evidence
+
+    missing = [n for n, v in (("delivery_job", delivery_job), ("kind", kind)) if not v]
+    if missing:
+        frappe.throw(_("Missing required parameter(s): {0}").format(", ".join(missing)))
+    rider = _require_rider()
+    if not frappe.db.exists("Delivery Job", delivery_job):
+        frappe.throw(_("Delivery Job {0} not found").format(delivery_job), frappe.DoesNotExistError)
+    job = frappe.get_doc("Delivery Job", delivery_job)
+    if not lc.rider_owns_job(job, rider):
+        frappe.throw(_("Not authorized for this delivery"), frappe.PermissionError)
+    if file is None and getattr(frappe, "request", None) is not None and getattr(frappe.request, "files", None):
+        file = frappe.request.files.get("file")
+    return {"success_key": 1, **pod_evidence.save_upload(job, kind, file)}
+
+
 @frappe.whitelist()
 @jwt_required
 @rider_endpoint
 def submit_job_event(delivery_job=None, action=None, client_event_id=None, device_time=None,
                      lat=None, lng=None, reason=None, notes=None):
-    """Rider app lifecycle action: accept, reject, start, arrive, fail or return.
+    """Rider app lifecycle action: accept, reject, start, arrive, fail, return,
+    or return_items (undelivered items of a Partially Delivered job are back).
 
     Idempotent per client_event_id. See docs/rider_api_contract.md:
       200 {ok: true, job: {name, status, timestamps}, event_id, duplicate}
@@ -310,6 +363,11 @@ def get_lifecycle_meta():
             "requirements": dict(lc.ACTION_REQUIREMENTS),
             "failure_reasons": list(lc.FAILURE_REASONS),
             "timestamps": list(lc.API_TIMESTAMPS),
+            # Actions that depend on more than the status.
+            "conditional_actions": {
+                "return_items": {"status": lc.PARTIALLY_DELIVERED,
+                                 "when": {"return_status": lc.RETURN_PENDING}},
+            },
             # How an Arrived job is completed (submit_proof_of_delivery).
             "completion": {
                 "from": [lc.ARRIVED],
@@ -321,6 +379,14 @@ def get_lifecycle_meta():
                 "max_sends": otp_lib.MAX_SENDS,
                 "max_attempts": otp_lib.MAX_ATTEMPTS,
                 "requires": {"recipient_name": "required"},
+                "photo_required": bool(cint(frappe.db.get_single_value("Delivery Settings", "require_photograph"))),
+                "signature_required": bool(cint(frappe.db.get_single_value("Delivery Settings", "require_signature"))),
+                "max_photos": 3,
+                "max_file_mb": 5,
+                "file_types": ["image/jpeg", "image/png", "image/webp"],
+                "signature_type": "image/png",
+                "photo_max_side_px": 1600,
+                "partial": {"items_required": True},
             },
         },
     }
@@ -466,7 +532,7 @@ def get_my_deliveries(status=None, limit=50, start=0):
             "number_of_attempts", "grand_total", "payment_status",
             "completed_at", "creation", "delivery_note", "customer_contact",
             "estimated_distance",  # km (DocType label "Estimated Distance (km)")
-            "failure_reason",
+            "failure_reason", "return_status",
             *(f"{field} as {api}" for api, field in lc.API_TIMESTAMPS.items()),
         ],
         order_by="scheduled_date asc, creation desc",
@@ -477,7 +543,8 @@ def get_my_deliveries(status=None, limit=50, start=0):
     for job in jobs:
         for api in lc.API_TIMESTAMPS:
             job[api] = str(job[api]) if job.get(api) else None
-        job["allowed_actions"] = lc.rider_actions_for(job.status)
+        job["return_status"] = job.get("return_status") or None
+        job["allowed_actions"] = lc.rider_actions_for_job(job)
         # False when codes are off, or a dispatcher allowed completion without one.
         job["otp_required"] = (
             otp_lib.job_otp_required(frappe._dict(name=job.name, status=job.status,
@@ -495,7 +562,8 @@ def _add_job_details(jobs):
     for row in frappe.get_all(
         "Delivery Job Item",
         filters={"parent": ["in", [j.name for j in jobs]], "parenttype": "Delivery Job"},
-        fields=["parent", "item_code", "item_name", "qty", "uom", "rate", "amount"],
+        fields=["name", "parent", "item_code", "item_name", "qty", "uom", "rate", "amount",
+                "delivered_qty", "undelivered_qty"],
         order_by="idx asc",
     ):
         items_by_job.setdefault(row.pop("parent"), []).append(row)

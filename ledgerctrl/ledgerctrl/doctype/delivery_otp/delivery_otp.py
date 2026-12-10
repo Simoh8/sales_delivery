@@ -43,19 +43,8 @@ class DeliveryOTP(Document):
     pass
 
 
-class DeliveryOtpError(frappe.ValidationError):
-    """An OTP problem with its own HTTP status and error code.
-
-    keep_changes: the endpoint must keep what was written before raising
-    (a wrong attempt is counted even though the request fails).
-    """
-
-    def __init__(self, http_status, error, message, keep_changes=False, **extra):
-        super().__init__(message)
-        self.http_status_code = http_status
-        self.error = error
-        self.keep_changes = keep_changes
-        self.extra = extra
+class DeliveryOtpError(lc.ApiError):
+    """A delivery-code problem (otp_*, sms_*, no_customer_phone)."""
 
 
 # --- helpers ---------------------------------------------------------------

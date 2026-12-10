@@ -6,7 +6,6 @@ from frappe import _
 class ProofofDelivery(Document):
     def validate(self):
         self.check_idempotency()
-        self.validate_proof_requirements()
 
     def check_idempotency(self):
         if self.idempotency_key and not self.is_new():
@@ -21,19 +20,8 @@ class ProofofDelivery(Document):
                     frappe.DuplicateEntryError,
                 )
 
-    def validate_proof_requirements(self):
-        settings = frappe.get_single("Delivery Settings")
-        if not settings:
-            return
-        if (
-            settings.require_signature
-            and not self.customer_signature
-            and not self.delivery_photograph
-        ):
-            frappe.msgprint(
-                _("Signature or photograph is recommended for proof of delivery"),
-                indicator="orange",
-            )
+    # Photo and signature requirements are enforced in
+    # delivery_ops_api.submit_proof_of_delivery (ledgerctrl.pod_evidence).
 
     def on_update(self):
         # Link the latest POD to the delivery job

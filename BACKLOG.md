@@ -9,7 +9,8 @@ Known issues we've chosen not to fix yet.
   - `command_center_api.cancel_delivery`, `redispatch_delivery` (Failed → Pending Dispatch) and `mark_returned`;
   - `unassign_delivery` for Accepted jobs.
   Delivery Runs also need endpoints and buttons for `DeliveryBatch.dispatch` and `DeliveryBatch.cancel_run`.
-- **Partially Delivered: handle return of undelivered items to the store** (proof-of-delivery feature, with item quantities).
+- **Create a Sales Return for undelivered quantities** (ERPNext sales process; never modify the original Delivery Note). Partially Delivered jobs record the undelivered quantities, but stock and invoicing still reflect the full Delivery Note.
+- **Riders can read Pending Dispatch Delivery Jobs** through the Employee user-permission quirk: jobs with no driver aren't restricted. Fix in roles/permissions (Feature M).
 - **Remove the legacy Delivery Note OTP custom fields** (`custom_otp_code`, `custom_user_otp`, `custom_otp_verified`): hidden, read-only and cleared since Feature J part 1. Drop them and the `create_delivery_note_otp_fields` patch together.
 - **`DeliveryBatch.dispatch` doesn't check rider availability** (an On Break rider can get run jobs). Fix in Feature I (Delivery Run screens).
 

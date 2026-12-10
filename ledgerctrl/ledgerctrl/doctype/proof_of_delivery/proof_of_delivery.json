@@ -8,6 +8,7 @@
   "naming_series",
   "delivery_job",
   "delivery_attempt",
+  "delivery_note",
   "section_break_recipient",
   "customer",
   "recipient_name",
@@ -20,7 +21,9 @@
   "section_break_proof",
   "customer_signature",
   "delivery_photograph",
+  "photos",
   "outcome",
+  "items",
   "verification_method",
   "delivery_otp",
   "override_by",
@@ -189,9 +192,32 @@
    "fieldtype": "Small Text",
    "label": "Override Reason",
    "read_only": 1
+  },
+  {
+   "description": "Copied from the Delivery Job, so the Proof of Delivery shows in the Delivery Note's Connections.",
+   "fieldname": "delivery_note",
+   "fieldtype": "Link",
+   "label": "Delivery Note",
+   "options": "Delivery Note",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "photos",
+   "fieldtype": "Table",
+   "label": "Photos",
+   "options": "Proof of Delivery Photo",
+   "read_only": 1
+  },
+  {
+   "fieldname": "items",
+   "fieldtype": "Table",
+   "label": "Items",
+   "options": "Proof of Delivery Item",
+   "read_only": 1
   }
  ],
- "modified": "2026-12-04 17:03:55.021122",
+ "modified": "2026-12-10 14:03:34.997580",
  "modified_by": "Administrator",
  "module": "Ledgerctrl",
  "name": "Proof of Delivery",

@@ -59,6 +59,7 @@ class TestDeliveryLifecycle(IntegrationTestCase):
         frappe.db.set_single_value("Delivery Settings", "allow_multiple_active_deliveries", 1)
         # Delivery codes have their own tests (test_delivery_otp).
         frappe.db.set_single_value("Delivery Settings", "require_otp", 0)
+        frappe.db.set_single_value("Delivery Settings", {"require_photograph": 0, "require_signature": 0})
 
         cls.user_a, cls.emp_a, cls.rider_a = cls._make_rider("a")
         cls.user_b, cls.emp_b, cls.rider_b = cls._make_rider("b")
@@ -512,7 +513,8 @@ class TestDeliveryLifecycle(IntegrationTestCase):
         job = self._job_at(lc.ARRIVED)
         frappe.set_user(self.user_a)
         result = submit_proof_of_delivery(job.name, client_event_id=f"pd-{self.tag}",
-                                          recipient_name="Receiver", outcome=lc.PARTIALLY_DELIVERED)
+                                          recipient_name="Receiver", outcome=lc.PARTIALLY_DELIVERED,
+                                          items=[{"item": job.items[0].name, "delivered_qty": 1}])
         self.assertEqual(result["job_status"], lc.PARTIALLY_DELIVERED)
         other = self._job_at(lc.ARRIVED)
         frappe.set_user(self.user_a)

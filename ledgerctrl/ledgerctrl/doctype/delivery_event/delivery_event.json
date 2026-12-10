@@ -55,7 +55,7 @@
    "fieldname": "event_type",
    "fieldtype": "Select",
    "label": "Event Type",
-   "options": "Status Change\nAssignment\nReassignment\nArrival\nDeparture\nDelivery Attempt\nDelivery Success\nDelivery Failed\nDelay\nException\nOTP Verification\nOTP Sent\nOTP Override\nCustom",
+   "options": "Status Change\nAssignment\nReassignment\nArrival\nDeparture\nDelivery Attempt\nDelivery Success\nDelivery Failed\nDelay\nException\nOTP Verification\nOTP Sent\nOTP Override\nItems Returned\nCustom",
    "reqd": 1
   },
   {
@@ -186,7 +186,7 @@
    "link_fieldname": "delivery_job"
   }
  ],
- "modified": "2026-12-04 17:03:55.021122",
+ "modified": "2026-12-10 14:03:34.997580",
  "modified_by": "Administrator",
  "module": "Ledgerctrl",
  "name": "Delivery Event",

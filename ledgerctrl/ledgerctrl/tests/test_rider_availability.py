@@ -142,7 +142,7 @@ class TestRiderAvailability(IntegrationTestCase):
                 res = set_availability(target)
                 self.assertEqual(frappe.local.response.http_status_code, 409, (status, target))
                 self.assertEqual(res["error"], "on_delivery")
-                self.assertEqual(res["jobs"], [{"name": job.name, "status": status}])
+                self.assertEqual(res["jobs"], [{"name": job.name, "status": status, "return_status": None}])
             self.assertEqual(self._status(rider), ra.BUSY)
 
     def test_assigned_job_does_not_block_and_returned_releases(self):
@@ -178,7 +178,7 @@ class TestRiderAvailability(IntegrationTestCase):
         with self.assertRaises(ra.OnDeliveryError) as e:
             set_rider_availability(rider, ra.OFFLINE)
         self.assertEqual(e.exception.http_status_code, 409)
-        self.assertEqual(e.exception.jobs, [{"name": held.name, "status": lc.OUT_FOR_DELIVERY}])
+        self.assertEqual(e.exception.jobs, [{"name": held.name, "status": lc.OUT_FOR_DELIVERY, "return_status": None}])
 
     def test_rider_and_analyst_cannot_set_rider_availability(self):
         user, rider = self._rider()

@@ -223,7 +223,8 @@ scheduler_events = {
 	"daily": [
 		"ledgerctrl.tasks.daily",
 		"ledgerctrl.ledgerctrl.api.jwt_auth.cleanup_expired_tokens",
-		"ledgerctrl.ledgerctrl.doctype.gps_log.gps_log.cleanup_old_logs"
+		"ledgerctrl.ledgerctrl.doctype.gps_log.gps_log.cleanup_old_logs",
+		"ledgerctrl.ledgerctrl.pod_evidence.cleanup_orphan_uploads"
 	],
 	"hourly": [
 		"ledgerctrl.tasks.hourly"
@@ -255,6 +256,10 @@ after_request = ["ledgerctrl.hooks.add_cors_headers"]
 # each overriding function accepts a `data` argument;
 # generated from the base implementation of the doctype dashboard,
 # along with any modifications made in other Frappe apps
+override_doctype_dashboards = {
+	# Delivery Job and Proof of Delivery in the Delivery Note's Connections.
+	"Delivery Note": "ledgerctrl.ledgerctrl.dn_dashboard.get_data",
+}
 # override_doctype_dashboards = {
 # 	"Task": "ledgerctrl.task.get_dashboard_data"
 # }

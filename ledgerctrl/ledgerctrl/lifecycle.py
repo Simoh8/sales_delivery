@@ -139,6 +139,19 @@ class InvalidTransitionError(frappe.ValidationError):
     error_code = "invalid_transition"
 
 
+class ApiError(frappe.ValidationError):
+    """An API error with its own HTTP status and error code
+    (docs/rider_api_contract.md). keep_changes: the endpoint keeps what was
+    written before raising (e.g. a counted wrong delivery code)."""
+
+    def __init__(self, http_status, error, message, keep_changes=False, **extra):
+        super().__init__(message)
+        self.http_status_code = http_status
+        self.error = error
+        self.keep_changes = keep_changes
+        self.extra = extra
+
+
 class ClientEventConflict(InvalidTransitionError):
     """A client_event_id reused for a different job or action (HTTP 409)."""
 
@@ -248,13 +261,15 @@ def job_summary(job):
     """{name, status, timestamps} for API responses. `job` is a doc or a name."""
     if isinstance(job, str):
         job = frappe.db.get_value(
-            "Delivery Job", job, ["name", "status", *API_TIMESTAMPS.values()], as_dict=True
+            "Delivery Job", job, ["name", "status", "return_status", *API_TIMESTAMPS.values()],
+            as_dict=True,
         )
         if not job:
             return None
     return {
         "name": job.name,
         "status": job.status,
+        "return_status": job.get("return_status") or None,
         "timestamps": {
             api: (str(job.get(field)) if job.get(field) else None)
             for api, field in API_TIMESTAMPS.items()
@@ -276,3 +291,47 @@ def pod_outcomes_for(status):
         target for (frm, target), roles in TRANSITIONS.items()
         if frm == status and target in POD_ONLY_STATUSES and RIDER in roles
     ]
+
+
+# --- Holding goods --------------------------------------------------------------
+# Undelivered items after Partially Delivered are still with the rider until
+# the return is confirmed (rider action return_items, or a dispatcher).
+RETURN_PENDING = "Pending"
+RETURN_DONE = "Returned"
+GOODS_STATUSES = [OUT_FOR_DELIVERY, ARRIVED, FAILED]
+# Rider actions that change no status (submit_job_event) -> status they apply to.
+ITEM_ACTIONS = {"return_items": PARTIALLY_DELIVERED}
+
+
+def holds_goods(status, return_status=None):
+    """THE definition of "the rider holds goods": Out for Delivery, Arrived,
+    Failed (until Returned), or Partially Delivered with the undelivered
+    items not yet back. Availability, the Dispatch Board and the Live Map
+    all use this."""
+    return status in GOODS_STATUSES or (status == PARTIALLY_DELIVERED and return_status == RETURN_PENDING)
+
+
+def holding_jobs_for(rider, exclude=None):
+    """The rider's jobs where they hold goods, as [{name, status, return_status}]."""
+    if not rider:
+        return []
+    employee = frappe.db.get_value("Rider Profile", rider, "employee")
+    rows = frappe.db.sql(
+        """SELECT name, status, return_status FROM `tabDelivery Job`
+           WHERE (rider_profile = %(rider)s OR (%(employee)s != '' AND driver = %(employee)s))
+             AND (status IN %(goods)s OR (status = %(partial)s AND return_status = %(pending)s))
+             AND name != %(exclude)s
+           ORDER BY name""",
+        {"rider": rider, "employee": employee or "", "goods": tuple(GOODS_STATUSES),
+         "partial": PARTIALLY_DELIVERED, "pending": RETURN_PENDING, "exclude": exclude or ""},
+        as_dict=True,
+    )
+    return [r for r in rows if holds_goods(r.status, r.return_status)]
+
+
+def rider_actions_for_job(job):
+    """rider_actions_for(status) plus return_items while items are pending return."""
+    actions = rider_actions_for(job.get("status"))
+    if job.get("status") == PARTIALLY_DELIVERED and job.get("return_status") == RETURN_PENDING:
+        actions = [*actions, "return_items"]
+    return actions

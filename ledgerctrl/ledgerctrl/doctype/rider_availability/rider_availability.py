@@ -16,9 +16,9 @@ UNAVAILABLE = "Unavailable"
 MANUAL_STATUSES = (AVAILABLE, ON_BREAK, OFFLINE)
 # Riders in these states can't be assigned. No record counts as Offline.
 NOT_ASSIGNABLE = (OFFLINE, ON_BREAK, UNAVAILABLE)
-# While a rider holds one of these jobs the goods are with them, so their
-# availability can't be changed by hand (it's Busy until the job ends).
-HOLDING_STATUSES = (*lc.ON_ROAD_STATUSES, lc.FAILED)
+# Statuses where the rider holds goods; Partially Delivered also counts while
+# its undelivered items are pending return (lc.holds_goods is the rule).
+HOLDING_STATUSES = tuple(lc.GOODS_STATUSES)
 
 # A location older than this is "stale" (Live Map marker only).
 STALE_MINUTES = 10
@@ -162,26 +162,22 @@ def availability_of(record):
 
 
 def holding_jobs(rider):
-    """The rider's jobs that are Out for Delivery, Arrived or Failed."""
-    or_filters = {"rider_profile": rider}
-    employee = frappe.db.get_value("Rider Profile", rider, "employee")
-    if employee:
-        or_filters["driver"] = employee
-    return frappe.get_all(
-        "Delivery Job",
-        filters={"status": ["in", list(HOLDING_STATUSES)]},
-        or_filters=or_filters,
-        fields=["name", "status"],
-        order_by="name asc",
-    )
+    """The rider's jobs where they hold goods (lc.holds_goods)."""
+    return lc.holding_jobs_for(rider)
+
+
+def _holding_label(job):
+    if job.status == lc.PARTIALLY_DELIVERED:
+        return f"{job.name}: returning undelivered items"
+    return f"{job.name}: {job.status}"
 
 
 def change_availability(rider, status, notes=None, lat=None, lng=None):
     """Set availability by hand (rider or dispatcher), enforcing the rules.
 
     Only Available, On Break and Offline can be set. While the rider holds a
-    job that is Out for Delivery, Arrived or Failed, any change is refused
-    with OnDeliveryError (409) listing those jobs.
+    job that is Out for Delivery, Arrived or Failed, or has undelivered items
+    pending return, any change is refused with OnDeliveryError (409).
     """
     if status not in MANUAL_STATUSES:
         frappe.throw(
@@ -193,8 +189,8 @@ def change_availability(rider, status, notes=None, lat=None, lng=None):
         raise OnDeliveryError(
             _("Availability can't be changed while a delivery is in progress ({0}). "
               "It changes automatically when the delivery ends.")
-            .format(", ".join(f"{j.name}: {j.status}" for j in jobs)),
-            [{"name": j.name, "status": j.status} for j in jobs],
+            .format(", ".join(_holding_label(j) for j in jobs)),
+            [{"name": j.name, "status": j.status, "return_status": j.return_status or None} for j in jobs],
         )
     RiderAvailability.set_status(rider, status, lat=lat, lng=lng, notes=notes)
     return RiderAvailability.get_current_status(rider)

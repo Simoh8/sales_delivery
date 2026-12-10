@@ -65,6 +65,9 @@
   "cod_collected",
   "sla_status",
   "proof_of_delivery",
+  "return_status",
+  "items_returned_at",
+  "items_returned_by",
   "section_break_items",
   "items",
   "section_break_payment",
@@ -82,11 +85,11 @@
  ],
  "fields": [
   {
+   "default": "DJ-.YYYY.-",
    "fieldname": "naming_series",
    "fieldtype": "Select",
    "label": "Naming Series",
-   "options": "DJ-.YYYY.-",
-   "default": "DJ-.YYYY.-"
+   "options": "DJ-.YYYY.-"
   },
   {
    "fieldname": "section_break_basic",
@@ -231,15 +234,15 @@
   },
   {
    "default": "Pending Dispatch",
+   "description": "Changed only through the delivery lifecycle (DeliveryJob.transition).",
    "fieldname": "status",
    "fieldtype": "Select",
-   "label": "Status",
-   "options": "Pending Dispatch\nAssigned\nAccepted\nOut for Delivery\nArrived\nDelivered\nPartially Delivered\nFailed\nReturned\nCancelled",
-   "reqd": 1,
-   "read_only": 1,
    "in_list_view": 1,
    "in_standard_filter": 1,
-   "description": "Changed only through the delivery lifecycle (DeliveryJob.transition)."
+   "label": "Status",
+   "options": "Pending Dispatch\nAssigned\nAccepted\nOut for Delivery\nArrived\nDelivered\nPartially Delivered\nFailed\nReturned\nCancelled",
+   "read_only": 1,
+   "reqd": 1
   },
   {
    "default": "Normal",
@@ -510,6 +513,30 @@
    "fieldtype": "Datetime",
    "label": "Modified At",
    "read_only": 1
+  },
+  {
+   "description": "For Partially Delivered: Pending while the rider still holds the undelivered items, Returned once they're back at the store.",
+   "fieldname": "return_status",
+   "fieldtype": "Select",
+   "in_standard_filter": 1,
+   "label": "Undelivered Items Return",
+   "options": "\nPending\nReturned",
+   "read_only": 1
+  },
+  {
+   "depends_on": "return_status",
+   "fieldname": "items_returned_at",
+   "fieldtype": "Datetime",
+   "label": "Items Returned At",
+   "read_only": 1
+  },
+  {
+   "depends_on": "return_status",
+   "fieldname": "items_returned_by",
+   "fieldtype": "Link",
+   "label": "Items Returned Confirmed By",
+   "options": "User",
+   "read_only": 1
   }
  ],
  "index_web_pages_for_search": 1,
@@ -543,7 +570,7 @@
    "link_fieldname": "delivery_job"
   }
  ],
- "modified": "2026-12-04 10:04:23.000000",
+ "modified": "2026-12-10 14:03:34.997580",
  "modified_by": "Administrator",
  "module": "Ledgerctrl",
  "name": "Delivery Job",
@@ -586,17 +613,37 @@
    "write": 1
   },
   {
-   "role": "Delivery Rider",
-   "read": 1,
-   "write": 0,
    "create": 0,
    "delete": 0,
    "email": 0,
-   "print": 0,
-   "report": 0,
    "export": 0,
+   "if_owner": 0,
+   "print": 0,
+   "read": 1,
+   "report": 0,
+   "role": "Delivery Rider",
    "share": 0,
-   "if_owner": 0
+   "write": 0
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "Delivery Dispatcher"
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "Delivery Supervisor"
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "Delivery Manager"
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "Delivery Analyst"
   }
  ],
  "sort_field": "creation",

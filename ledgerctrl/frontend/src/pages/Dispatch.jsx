@@ -270,7 +270,9 @@ function RiderRow({ r, saving, onSet }) {
       <div className="pl-[42px] text-[10px]">
         {onDelivery && (r.holding_jobs || []).map(j => (
           <div key={j.name} className="mt-1 text-blue-700">
-            {j.name}: {j.status}{j.status === 'Failed' ? ' · returning goods' : ''}
+            {j.name}: {j.status === 'Partially Delivered'
+              ? `returning ${j.returning_qty || 0} undelivered item(s)`
+              : `${j.status}${j.status === 'Failed' ? ' · returning goods' : ''}`}
           </div>
         ))}
         {offWithJobs && (

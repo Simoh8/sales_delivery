@@ -186,4 +186,19 @@ Delivery execution **never closes, cancels or changes a submitted Delivery Note*
 - `delivery_ops_api.submit_proof_of_delivery` checks it: 5 wrong tries lock the code. Delivery Settings > **Require customer delivery code** (`require_otp`) decides whether a code is needed.
 - A dispatcher can allow one arrival to complete without a code ("Allow without code" in the delivery snapshot, with a reason). The Proof of Delivery records the method (`OTP` / `Dispatcher override` / `Not required`), the dispatcher and the reason.
 - In developer mode without SMS, the code goes to the bench console and the Delivery Job form (dispatcher roles), never to a log.
-- Full API: [docs/rider_api_contract.md](docs/rider_api_contract.md), sections 9–11.
+- Full API: [docs/rider_api_contract.md](docs/rider_api_contract.md), sections 9–12.
+
+### Delivery evidence and partial deliveries (implemented, Feature J part 2)
+
+- **Uploads:** `rider_api.upload_pod_file` takes up to 3 photos and a PNG signature per completion.
+  - Arrived jobs only, the rider's own job only.
+  - JPEG, PNG or WebP up to 5 MB, checked from the image bytes.
+  - Stored as private Files on the Delivery Job, re-saved without EXIF. Photos are downscaled to 1600 px on the longest side.
+  - Unused uploads are deleted after 7 days (daily job).
+- **Requirements:** `submit_proof_of_delivery` enforces Delivery Settings' **Require Delivery Photograph** and **Require Customer Signature** (`photo_required`, `signature_required`).
+- **Partially Delivered** records delivered and undelivered quantities for every item, on the Delivery Job Items and on the Proof of Delivery. Full deliveries record delivered = ordered.
+- **Holding goods** is defined once (`lifecycle.holds_goods`): Out for Delivery, Arrived, Failed, or Partially Delivered with `return_status = Pending`.
+  - The rider stays On delivery (Busy) until the undelivered items are confirmed back, by the rider (`return_items`) or a dispatcher (`mark_items_returned`).
+  - Who confirmed it and when are recorded.
+- **Delivery Note Connections** show Delivery Job and Proof of Delivery (`override_doctype_dashboards`). The Delivery Note itself is never changed.
+- **Staff read access:** Delivery Dispatcher, Supervisor, Manager and Analyst can read Delivery Jobs (read and report only), so they can open delivery photos and see the Connections.

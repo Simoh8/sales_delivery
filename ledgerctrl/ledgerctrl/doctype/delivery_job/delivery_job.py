@@ -284,41 +284,93 @@ class DeliveryJob(Document):
         return attempt.name
 
     def _update_rider_availability(self, old_status, new_status, rider):
-        """Busy while out for delivery; released when the rider's part ends."""
+        """Busy while the rider holds goods (lc.holds_goods); released when
+        their part ends. Partially Delivered keeps them Busy until the
+        undelivered items are confirmed back (confirm_items_returned)."""
         if not rider:
             return
+        if new_status == lc.OUT_FOR_DELIVERY or lc.holds_goods(new_status, self.return_status):
+            self._set_rider_busy(rider, f"{self.name}: {new_status}")
+            return
+        releases = (
+            new_status in (lc.DELIVERED, lc.PARTIALLY_DELIVERED, lc.RETURNED, lc.CANCELLED)
+            or (new_status == lc.PENDING_DISPATCH and old_status in lc.ACTIVE_STATUSES + [lc.FAILED])
+        )
+        if releases:
+            self._release_rider(rider, f"{self.name}: {new_status}")
+
+    def _set_rider_busy(self, rider, note):
         try:
             from ledgerctrl.ledgerctrl.doctype.rider_availability.rider_availability import (
                 RiderAvailability,
             )
 
-            if new_status == lc.OUT_FOR_DELIVERY:
-                RiderAvailability.set_status(
-                    rider, "Busy", current_delivery_job=self.name,
-                    notes=f"Out for delivery: {self.name}",
-                )
-                return
-            releases = (
-                new_status in (lc.DELIVERED, lc.PARTIALLY_DELIVERED, lc.RETURNED, lc.CANCELLED)
-                or (new_status == lc.PENDING_DISPATCH and old_status in lc.ACTIVE_STATUSES + [lc.FAILED])
+            RiderAvailability.set_status(rider, "Busy", current_delivery_job=self.name, notes=note)
+        except Exception:
+            frappe.log_error(frappe.get_traceback(), "Rider availability update failed")
+
+    def _release_rider(self, rider, note):
+        """Available again, unless the rider still holds goods on another job."""
+        try:
+            from ledgerctrl.ledgerctrl.doctype.rider_availability.rider_availability import (
+                RiderAvailability,
             )
-            if not releases:
-                return
+
             current = RiderAvailability.get_current_status(rider)
             if current["status"] != "Busy":
                 return  # don't override Offline / On Break set by the rider
-            on_road = frappe.db.get_value(
-                "Delivery Job",
-                {"rider_profile": rider, "status": ["in", lc.ON_ROAD_STATUSES + [lc.FAILED]],
-                 "name": ["!=", self.name]},
-                "name",
-            )
+            other = lc.holding_jobs_for(rider, exclude=self.name)
+            holding = other[0].name if other else None
             RiderAvailability.set_status(
-                rider, "Busy" if on_road else "Available", current_delivery_job=on_road,
-                notes=f"{self.name}: {new_status}",
+                rider, "Busy" if holding else "Available", current_delivery_job=holding, notes=note,
             )
         except Exception:
             frappe.log_error(frappe.get_traceback(), "Rider availability update failed")
+
+    def confirm_items_returned(self, *, actor_role, client_event_id=None, notes=None):
+        """Undelivered items of a Partially Delivered job are back at the store.
+
+        The rider (return_items) or a dispatcher confirms it. Records who and
+        when, adds an "Items Returned" Delivery Event and releases the rider.
+        Idempotent per client_event_id. Status stays Partially Delivered.
+        """
+        frappe.db.sql("SELECT name FROM `tabDelivery Job` WHERE name = %s FOR UPDATE", self.name)
+        self.reload()
+        existing = lc.find_event(client_event_id)
+        if existing:
+            if existing.delivery_job != self.name or existing.action != "return_items":
+                frappe.throw(
+                    _("client_event_id {0} was already used for a different action").format(client_event_id),
+                    lc.ClientEventConflict,
+                )
+            return frappe._dict(event=existing.name, duplicate=True)
+        if not lc.user_can_act_as(actor_role, self):
+            frappe.throw(_("Not authorized for this delivery"), frappe.PermissionError)
+        if self.status != lc.PARTIALLY_DELIVERED or self.return_status != lc.RETURN_PENDING:
+            frappe.throw(
+                _("There are no undelivered items waiting to be returned on this delivery ({0})")
+                .format(self.status),
+                lc.InvalidTransitionError,
+            )
+        now = now_datetime()
+        self.db_set({"return_status": lc.RETURN_DONE, "items_returned_at": now,
+                     "items_returned_by": frappe.session.user}, update_modified=False)
+        event = frappe.get_doc({
+            "doctype": "Delivery Event",
+            "delivery_job": self.name,
+            "event_type": "Items Returned",
+            "timestamp": now,
+            "created_by": frappe.session.user,
+            "actor_role": actor_role,
+            "action": "return_items",
+            "old_status": self.status,
+            "new_status": self.status,
+            "notes": notes,
+            "created_via": {lc.RIDER: "Mobile App", lc.SYSTEM: "System"}.get(actor_role, "Manual"),
+            "client_event_id": client_event_id or None,
+        }).insert(ignore_permissions=True)
+        self._release_rider(self.rider_profile, f"{self.name}: undelivered items returned")
+        return frappe._dict(event=event.name, duplicate=False)
 
     # ------------------------------------------------------------------
     # Derived fields

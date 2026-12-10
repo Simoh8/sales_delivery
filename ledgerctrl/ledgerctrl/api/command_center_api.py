@@ -157,15 +157,23 @@ BOARD_GROUPS = ("available", "assigned", "on_delivery", "off_duty")
 
 
 def _rider_jobs_map(riders, extra_fields=()):
-    """{rider: [job rows]} for Assigned, Accepted, Out for Delivery, Arrived
-    and Failed jobs, matched by Rider Profile or driver Employee."""
+    """{rider: [job rows]} for Assigned and Accepted jobs and every job where
+    the rider holds goods (lc.holds_goods), matched by Rider Profile or
+    driver Employee."""
     emp_to_rider = {r.employee: r.name for r in riders if r.get("employee")}
+    fields = ["name", "rider_profile", "driver", "status", "return_status", *extra_fields]
     rows = frappe.get_all(
         "Delivery Job",
         filters={"status": ["in", WAITING_STATUSES + HOLDING_STATUSES]},
-        fields=["name", "rider_profile", "driver", "status", *extra_fields],
-        order_by="name asc",
+        fields=fields, order_by="name asc",
+    ) + frappe.get_all(
+        "Delivery Job",
+        filters={"status": lc.PARTIALLY_DELIVERED, "return_status": lc.RETURN_PENDING},
+        fields=fields, order_by="name asc",
     )
+    returning = _returning_qty([j.name for j in rows if j.status == lc.PARTIALLY_DELIVERED])
+    for j in rows:
+        j.returning_qty = returning.get(j.name)
     out = {}
     for j in rows:
         key = j.rider_profile or emp_to_rider.get(j.driver)
@@ -174,17 +182,33 @@ def _rider_jobs_map(riders, extra_fields=()):
     return out
 
 
+def _returning_qty(job_names):
+    """{job: total undelivered quantity} for Partially Delivered jobs."""
+    if not job_names:
+        return {}
+    rows = frappe.get_all(
+        "Delivery Job Item",
+        filters={"parent": ["in", job_names], "parenttype": "Delivery Job"},
+        fields=["parent", "undelivered_qty"],
+    )
+    out = {}
+    for r in rows:
+        out[r.parent] = out.get(r.parent, 0) + (r.undelivered_qty or 0)
+    return out
+
+
 def _board_state(avail, jobs):
     """Which Dispatch Board group a rider belongs in.
 
-    on_delivery: holds goods (Out for Delivery, Arrived or Failed).
+    on_delivery: holds goods (lc.holds_goods: Out for Delivery, Arrived,
+        Failed, or undelivered items still to be returned).
     off_duty: otherwise, availability Off duty / On Break / Unavailable / none.
     assigned: otherwise, has Assigned or Accepted jobs.
     available: none of the above.
     Assignability is unchanged: it still depends on availability only.
     """
     status = ra.availability_of(avail)
-    holding = [j for j in jobs if j.status in HOLDING_STATUSES]
+    holding = [j for j in jobs if lc.holds_goods(j.status, j.get("return_status"))]
     waiting = [j for j in jobs if j.status in WAITING_STATUSES]
     if holding:
         group = "on_delivery"
@@ -196,7 +220,8 @@ def _board_state(avail, jobs):
         group = "available"
     return {
         "board_group": group,
-        "holding_jobs": [{"name": j.name, "status": j.status} for j in holding],
+        "holding_jobs": [{"name": j.name, "status": j.status, "return_status": j.get("return_status") or None,
+                          "returning_qty": j.get("returning_qty")} for j in holding],
         "assigned_count": len(waiting),
         # Busy without goods, or goods without Busy: the record is out of step.
         "availability_mismatch": (status == ra.BUSY) != bool(holding),
@@ -383,7 +408,7 @@ def get_live_rider_locations():
         rider_jobs = jobs_map.get(r.name, [])
         state = _board_state(a, rider_jobs)
         # Current job: the one holding goods first, else the first assigned one.
-        job = next((j for j in rider_jobs if j.status in HOLDING_STATUSES), None) or (
+        job = next((j for j in rider_jobs if lc.holds_goods(j.status, j.get("return_status"))), None) or (
             rider_jobs[0] if rider_jobs else None)
 
         lat = gps.get("latitude") if gps.get("latitude") is not None else a.get("last_location_latitude")
@@ -1205,6 +1230,7 @@ def get_delivery_snapshot(delivery_job):
          "first_attempt_date", "number_of_attempts", "customer_delivery_charge",
          "actual_delivery_cost", "delivery_revenue", "cod_expected", "cod_collected",
          "sla_status", "proof_of_delivery", "grand_total", "payment_status",
+         "return_status", "items_returned_at", "items_returned_by",
          "delivery_notes", "special_instructions", "created_via", "creation",
          "modified"],
         as_dict=True,
@@ -1219,7 +1245,8 @@ def get_delivery_snapshot(delivery_job):
     items = frappe.get_all(
         "Delivery Job Item",
         filters={"parent": delivery_job},
-        fields=["item_code", "item_name", "qty", "uom", "rate", "amount"],
+        fields=["name", "item_code", "item_name", "qty", "uom", "rate", "amount",
+                "delivered_qty", "undelivered_qty"],
     )
     attempts = frappe.get_all(
         "Delivery Attempt",
@@ -1234,10 +1261,18 @@ def get_delivery_snapshot(delivery_job):
         filters={"delivery_job": delivery_job},
         fields=["name", "recipient_name", "recipient_phone", "received_by",
                 "delivery_timestamp", "gps_latitude", "gps_longitude",
-                "customer_signature", "delivery_photograph",
+                "customer_signature", "delivery_photograph", "outcome",
+                "verification_method", "override_by", "override_reason",
                 "otp_verification_status", "otp_verified_at", "notes"],
         order_by="delivery_timestamp desc",
     )
+    for p in pods:
+        p["photos"] = frappe.get_all("Proof of Delivery Photo", filters={"parent": p.name},
+                                     pluck="file_url", order_by="idx asc")
+        p["items"] = frappe.get_all(
+            "Proof of Delivery Item", filters={"parent": p.name},
+            fields=["job_item", "item_code", "item_name", "uom", "qty", "delivered_qty", "undelivered_qty"],
+            order_by="idx asc")
     events = frappe.get_all(
         "Delivery Event",
         filters={"delivery_job": delivery_job},
@@ -1531,6 +1566,28 @@ def reassign_delivery(delivery_job, rider, vehicle=None, reason=None):
     return {"success_key": 1, "ok": True, "delivery_job": delivery_job,
             "from_rider": job.rider_profile, "rider": rider, "vehicle": doc.vehicle,
             "status": doc.status, "job": lc.job_summary(doc), "event_id": result.event}
+
+
+@frappe.whitelist()
+@jwt_required
+@role_required(*MANAGER_ROLES)
+def mark_items_returned(delivery_job, notes=None):
+    """The undelivered items of a Partially Delivered job are back at the
+    store. Dispatchers, supervisors and managers only. Releases the rider
+    (Busy -> Available) if they hold nothing else."""
+    _manager_guard()
+    if not set(frappe.get_roles()) & set(AVAILABILITY_EDITOR_ROLES):
+        frappe.local.response.http_status_code = 403
+        frappe.throw(_("Only dispatchers and delivery managers can confirm returned items"),
+                     frappe.PermissionError)
+    actor = lc.require_staff_actor_role()
+    if not frappe.db.exists("Delivery Job", delivery_job):
+        frappe.throw(_("Delivery Job {0} not found").format(delivery_job), frappe.DoesNotExistError)
+    doc = frappe.get_doc("Delivery Job", delivery_job)
+    result = doc.confirm_items_returned(actor_role=actor, notes=notes)
+    frappe.db.commit()
+    return {"success_key": 1, "ok": True, "delivery_job": delivery_job,
+            "job": lc.job_summary(delivery_job), "event_id": result.event}
 
 
 @frappe.whitelist()

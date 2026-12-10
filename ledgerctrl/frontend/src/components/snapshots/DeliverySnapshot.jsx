@@ -3,6 +3,7 @@ import L from 'leaflet'
 import { useRef } from 'react'
 import { Modal, Badge, Spinner, EmptyState, SectionTitle, Field } from '../ui'
 import { services } from '../../lib/services'
+import PrivateImage from '../PrivateImage'
 import { validPoints, applyDefaultView } from '../../lib/geo'
 import { useAuth } from '../../context/AuthContext'
 import {
@@ -49,6 +50,18 @@ export default function DeliverySnapshot({ open, jobName, onClose }) {
   }
 
   const j = snap?.job
+  // Delivered quantities exist once proof of delivery was taken.
+  const hasQty = (snap?.items || []).some(it => it.delivered_qty || it.undelivered_qty)
+  const returnPending = j?.status === 'Partially Delivered' && j?.return_status === 'Pending'
+  const [returning, setReturning] = useState(false)
+  const [returnMsg, setReturnMsg] = useState(null)
+  const markReturned = async () => {
+    setReturning(true); setReturnMsg(null)
+    try {
+      await services.markItemsReturned(jobName)
+      setReloadKey(k => k + 1)
+    } catch (e) { setReturnMsg(e.message) } finally { setReturning(false) }
+  }
 
   return (
     <Modal open={open} onClose={onClose} title={null} width="max-w-4xl">
@@ -149,13 +162,19 @@ export default function DeliverySnapshot({ open, jobName, onClose }) {
                     <div className="overflow-hidden rounded-lg border border-slate-200">
                       <table className="w-full text-xs">
                         <thead><tr className="bg-slate-50 text-left text-[10px] uppercase text-slate-500">
-                          <th className="px-3 py-1.5">Item</th><th className="px-3 py-1.5">Qty</th><th className="px-3 py-1.5">Rate</th><th className="px-3 py-1.5">Amount</th>
+                          <th className="px-3 py-1.5">Item</th><th className="px-3 py-1.5">Qty</th>
+                          {hasQty && <><th className="px-3 py-1.5">Delivered</th><th className="px-3 py-1.5">Not delivered</th></>}
+                          <th className="px-3 py-1.5">Rate</th><th className="px-3 py-1.5">Amount</th>
                         </tr></thead>
                         <tbody>
                           {snap.items.map((it, i) => (
                             <tr key={i} className="border-t border-slate-100">
                               <td className="px-3 py-1.5">{it.item_name || it.item_code}</td>
                               <td className="px-3 py-1.5">{it.qty} {it.uom}</td>
+                              {hasQty && <>
+                                <td className="px-3 py-1.5 text-emerald-700">{it.delivered_qty ?? '—'}</td>
+                                <td className={`px-3 py-1.5 ${it.undelivered_qty > 0 ? 'font-medium text-amber-700' : 'text-slate-400'}`}>{it.undelivered_qty ?? '—'}</td>
+                              </>}
                               <td className="px-3 py-1.5">{fmtMoney(it.rate)}</td>
                               <td className="px-3 py-1.5">{fmtMoney(it.amount)}</td>
                             </tr>
@@ -203,25 +222,80 @@ export default function DeliverySnapshot({ open, jobName, onClose }) {
                   </div>
                 )}
 
+                {(j.return_status || (snap.proofs_of_delivery || []).length > 0) && j.status === 'Partially Delivered' && (
+                  <div className={`rounded-lg border p-3 text-xs ${returnPending ? 'border-amber-200 bg-amber-50 text-amber-800' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>
+                    {returnPending ? (
+                      <div className="flex items-center justify-between gap-2">
+                        <span>Undelivered items are still with the rider (return pending).</span>
+                        {canOverride && (
+                          <button onClick={markReturned} disabled={returning}
+                            className="shrink-0 rounded-md bg-amber-600 px-2.5 py-1 text-[11px] font-medium text-white disabled:opacity-50">
+                            {returning ? 'Saving…' : 'Mark items returned'}
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <span>Undelivered items returned {fmtDateTime(j.items_returned_at)}{j.items_returned_by ? ` · confirmed by ${j.items_returned_by}` : ''}</span>
+                    )}
+                    {returnMsg && <div className="mt-1 text-rose-700">{returnMsg}</div>}
+                  </div>
+                )}
+
                 {(snap.proofs_of_delivery || []).length > 0 && (
                   <div>
                     <SectionTitle right={<FileCheck size={13} className="text-emerald-500" />}>Proof of delivery</SectionTitle>
                     {snap.proofs_of_delivery.map(p => (
-                      <div key={p.name} className="rounded-lg border border-slate-200 p-3 text-xs">
-                        <div className="flex justify-between">
+                      <div key={p.name} className="mb-2 rounded-lg border border-slate-200 p-3 text-xs">
+                        <div className="flex items-center justify-between gap-2">
                           <span className="font-medium">{p.name}</span>
-                          <Badge className={p.otp_verification_status === 'Verified' ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-slate-200 bg-slate-50 text-slate-600'}>
-                            OTP {p.otp_verification_status}
-                          </Badge>
-                        </div>
-                        <div className="mt-1 text-slate-500">
-                          Received by: {p.received_by || p.recipient_name || '—'} · {fmtDateTime(p.delivery_timestamp)}
-                        </div>
-                        {(p.customer_signature || p.delivery_photograph) && (
-                          <div className="mt-2 flex gap-2">
-                            {p.customer_signature && <img src={p.customer_signature} className="h-16 rounded border border-slate-200" alt="signature" />}
-                            {p.delivery_photograph && <img src={p.delivery_photograph} className="h-16 rounded border border-slate-200" alt="photo" />}
+                          <div className="flex gap-1">
+                            {p.outcome && <Badge className={jobStatusColor(p.outcome)}>{p.outcome}</Badge>}
+                            <Badge className={p.verification_method === 'OTP' ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                              : p.verification_method === 'Dispatcher override' ? 'border-amber-200 bg-amber-50 text-amber-700'
+                              : 'border-slate-200 bg-slate-50 text-slate-600'}>
+                              {p.verification_method === 'OTP' ? 'Code verified' : p.verification_method || 'Not verified'}
+                            </Badge>
                           </div>
+                        </div>
+                        <div className="mt-1 text-slate-600">
+                          Received by <span className="font-medium">{p.recipient_name || p.received_by || '—'}</span>
+                          {p.recipient_phone ? ` (${p.recipient_phone})` : ''} · {fmtDateTime(p.delivery_timestamp)}
+                        </div>
+                        {p.verification_method === 'Dispatcher override' && (
+                          <div className="mt-1 text-amber-700">Allowed without a code by {p.override_by}: {p.override_reason}</div>
+                        )}
+                        {p.notes && <div className="mt-1 text-slate-500">Notes: {p.notes}</div>}
+                        {((p.photos || []).length > 0 || p.customer_signature) && (
+                          <div className="mt-2 flex flex-wrap items-end gap-2">
+                            {(p.photos || []).map((url, i) => (
+                              <PrivateImage key={url} url={url} alt={`Photo ${i + 1}`} title={`${p.name} · photo ${i + 1}`}
+                                className="h-20 w-20 rounded border border-slate-200 object-cover" />
+                            ))}
+                            {p.customer_signature && (
+                              <div>
+                                <div className="mb-0.5 text-[10px] uppercase text-slate-400">Signature</div>
+                                <PrivateImage url={p.customer_signature} alt="Signature" title={`${p.name} · signature`}
+                                  className="h-20 rounded border border-slate-200 bg-white object-contain" />
+                              </div>
+                            )}
+                          </div>
+                        )}
+                        {(p.items || []).some(it => it.undelivered_qty > 0) && (
+                          <table className="mt-2 w-full text-[11px]">
+                            <thead><tr className="text-left text-[10px] uppercase text-slate-400">
+                              <th className="py-1">Item</th><th className="py-1">Ordered</th><th className="py-1">Delivered</th><th className="py-1">Not delivered</th>
+                            </tr></thead>
+                            <tbody>
+                              {p.items.map(it => (
+                                <tr key={it.job_item} className="border-t border-slate-100">
+                                  <td className="py-1">{it.item_name || it.item_code}</td>
+                                  <td className="py-1">{it.qty} {it.uom}</td>
+                                  <td className="py-1 text-emerald-700">{it.delivered_qty}</td>
+                                  <td className={`py-1 ${it.undelivered_qty > 0 ? 'font-medium text-amber-700' : 'text-slate-400'}`}>{it.undelivered_qty}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
                         )}
                       </div>
                     ))}

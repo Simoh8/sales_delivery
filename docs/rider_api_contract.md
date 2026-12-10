@@ -19,7 +19,7 @@ app receives.
 
 ### Rider endpoint errors
 
-Every rider endpoint in sections 3–12 returns errors in one shape:
+Every rider endpoint in sections 3–13 returns errors in one shape:
 
 ```json
 {"message": {"ok": false, "error": "<code>", "message": "<human-readable text>", ...}}
@@ -42,11 +42,22 @@ Every rider endpoint in sections 3–12 returns errors in one shape:
 | 409 | `otp_locked` | 5 wrong codes; a new code must be sent | `attempts_left` (0) on the attempt that locks it |
 | 422 | `otp_required` | The job needs a code and none was sent | — |
 | 422 | `otp_invalid` | Wrong code | `attempts_left` |
+| 409 | `upload_limit` | 10 uploads already made for this arrival | — |
+| 422 | `file_required` | No image in the `file` field, or it's empty | — |
+| 422 | `file_too_large` | Image over 5 MB | — |
+| 422 | `file_type_not_allowed` | Not a readable JPEG, PNG or WebP (signatures: PNG only) | — |
+| 422 | `file_invalid` | A photo or signature URL that isn't this rider's upload for this job | — |
+| 422 | `too_many_photos` | More than 3 photos | — |
+| 422 | `photo_required` | Delivery Settings requires a photo and none was sent | — |
+| 422 | `signature_required` | Delivery Settings requires a signature and none was sent | — |
+| 422 | `items_required` | Partially Delivered sent without `items` | — |
+| 422 | `items_invalid` | An item row is unknown, missing or repeated, or a quantity is out of range | — |
+| 422 | `not_partial` | The quantities don't match the outcome (all or nothing delivered) | — |
 | 422 | `validation_error` | Missing or invalid parameter, reason or notes | — |
 
 `message` is safe to show to the rider. Branch on `error`, never on `message`.
 A failed request changes nothing on the server, with one exception: a wrong
-delivery code is counted (section 10).
+delivery code is counted (section 11).
 
 ### Authentication errors (all JWT endpoints)
 
@@ -191,7 +202,7 @@ Profile or their driver Employee.
 
 | Param | Type | Required | Notes |
 |---|---|---|---|
-| `status` | string | no | One status from section 13 |
+| `status` | string | no | One status from section 14 |
 | `limit` | int | no | Default 50, max 100 |
 | `start` | int | no | Offset, default 0 |
 
@@ -221,10 +232,12 @@ Profile or their driver Employee.
   "failed_at": null,
   "returned_at": null,
   "cancelled_at": null,
+  "return_status": null,
   "allowed_actions": ["arrive", "fail"],
   "otp_required": true,
-  "items": [{"parent": "DJ-2026-00002", "item_code": "X", "item_name": "Retail Test Item",
-             "qty": 2.0, "uom": "Nos", "rate": 500.0, "amount": 1000.0}]
+  "items": [{"name": "b7f3c2a91d", "item_code": "X", "item_name": "Retail Test Item",
+             "qty": 2.0, "uom": "Nos", "rate": 500.0, "amount": 1000.0,
+             "delivered_qty": 0.0, "undelivered_qty": 0.0}]
 }]}}
 ```
 
@@ -237,7 +250,14 @@ Profile or their driver Employee.
 - `allowed_actions` is what `get_lifecycle_meta` gives for the job's status.
 - `otp_required`: whether completing this job needs the customer's code right
   now. It's `false` when Delivery Settings doesn't require codes, or when a
-  dispatcher has allowed this arrival to complete without one (section 11).
+  dispatcher has allowed this arrival to complete without one (section 12).
+
+- `items[].name` is the item row to use in `submit_proof_of_delivery`'s
+  `items` (section 11). `delivered_qty` / `undelivered_qty` are filled once
+  the job is completed.
+- `return_status`: `null`, or after a Partially Delivered completion `Pending`
+  (the rider still has the undelivered items) then `Returned`. While it's
+  `Pending`, `allowed_actions` is `["return_items"]` (section 8).
 
 Errors: 403 `forbidden` (same body as section 3).
 
@@ -283,7 +303,11 @@ JWT required.
 3. **A Failed job also blocks every change (`On Break`, `Offline` and
    `Available`) until it is Returned**, because the goods are still with the
    rider. It uses the same 409 `on_delivery` body and lists the jobs.
-4. Assigned or Accepted jobs don't block anything: no goods have been picked
+4. **Undelivered items after Partially Delivered also block every change**
+   until they're confirmed back (`return_items`, or a dispatcher). The job
+   appears in `jobs` with `"status": "Partially Delivered"` and
+   `"return_status": "Pending"`.
+5. Assigned or Accepted jobs don't block anything: no goods have been picked
    up yet.
 
 **200**: the same `data` as `get_availability`, after the change:
@@ -297,8 +321,8 @@ JWT required.
 ```json
 {"message": {"ok": false, "error": "on_delivery",
   "message": "Availability can't be changed while a delivery is in progress (DJ-2026-00010: Out for Delivery, DJ-2026-00011: Failed). It changes automatically when the delivery ends.",
-  "jobs": [{"name": "DJ-2026-00010", "status": "Out for Delivery"},
-           {"name": "DJ-2026-00011", "status": "Failed"}]}}
+  "jobs": [{"name": "DJ-2026-00010", "status": "Out for Delivery", "return_status": null},
+           {"name": "DJ-2026-00011", "status": "Failed", "return_status": null}]}}
 ```
 
 **422 `validation_error`**, for Busy, Unavailable or any other value (captured):
@@ -339,20 +363,32 @@ table, so it always matches what `submit_job_event` accepts.
                       "Damaged goods", "Other"],
   "timestamps": ["assigned_at", "accepted_at", "out_for_delivery_at", "arrived_at",
                  "delivered_at", "failed_at", "returned_at", "cancelled_at"],
+  "conditional_actions": {"return_items": {"status": "Partially Delivered",
+                                           "when": {"return_status": "Pending"}}},
   "completion": {"from": ["Arrived"], "outcomes": ["Delivered", "Partially Delivered"],
                  "otp_required": true, "otp_length": 6, "otp_ttl_seconds": 600,
                  "resend_cooldown_seconds": 60, "max_sends": 5, "max_attempts": 5,
-                 "requires": {"recipient_name": "required"}}}}}
+                 "requires": {"recipient_name": "required"},
+                 "photo_required": false, "signature_required": false,
+                 "max_photos": 3, "max_file_mb": 5,
+                 "file_types": ["image/jpeg", "image/png", "image/webp"],
+                 "signature_type": "image/png", "photo_max_side_px": 1600,
+                 "partial": {"items_required": true}}}}}
 ```
 
 `pod_outcomes`: **Delivered** and **Partially Delivered** are reached only
-through proof of delivery (`submit_proof_of_delivery`, section 10), never
+through proof of delivery (`submit_proof_of_delivery`, section 11), never
 through `submit_job_event`. On an Arrived job, show a "Deliver" button that
-opens the completion flow (section 11) alongside `fail`.
+opens the completion flow (section 12) alongside `fail`.
 
 `completion`: the rules for that flow. `otp_required` here is the site
 setting; use each job's `otp_required` from `get_my_deliveries` to decide
 whether to ask for a code, because a dispatcher can waive it for one job.
+`photo_required` / `signature_required` come from Delivery Settings: when
+true, `submit_proof_of_delivery` refuses to complete without them.
+
+`conditional_actions`: actions that depend on more than the status. Use each
+job's `allowed_actions` from `get_my_deliveries`, which already applies them.
 
 Errors: 403 `forbidden`.
 
@@ -363,12 +399,21 @@ JWT required. Applies one rider action to one of the rider's own jobs.
 | Param | Type | Required | Notes |
 |---|---|---|---|
 | `delivery_job` | string | yes | e.g. `DJ-2026-00002` |
-| `action` | string | yes | `accept`, `reject`, `start`, `arrive`, `fail` or `return` |
+| `action` | string | yes | `accept`, `reject`, `start`, `arrive`, `fail`, `return`, or `return_items` (see below) |
 | `client_event_id` | string | yes | A UUID the app generates **once per tap** and reuses on every retry |
 | `device_time` | string | no | ISO-8601 when the rider tapped, **with offset**, e.g. `2026-12-04T10:00:00+03:00` (`Z` works). Without an offset it's taken as Nairobi time. Stored for audit; the server's own time drives the timestamps. |
 | `lat`, `lng` | number | no | Where the rider was |
 | `reason` | string | `reject`: yes; `fail`: yes | `reject`: free text. `fail`: one of `failure_reasons`. |
 | `notes` | string | `fail` with reason `Other`: yes | |
+
+**`return_items`:** after a Partially Delivered completion, the rider confirms
+the undelivered items are back at the store. The status stays Partially
+Delivered; `job.return_status` becomes `Returned`, and the rider is released
+(Available) if they hold nothing else. A dispatcher can confirm it instead
+from the Command Center. Sending it when nothing is pending gives
+`409 invalid_transition` with the message `There are no undelivered items
+waiting to be returned on this delivery (Delivered)`. The 200 body is the
+same as for other actions, with `"return_status": "Returned"` in `job`.
 
 **Idempotency**
 - Sending the same `client_event_id` again (same job and action) returns 200
@@ -380,7 +425,7 @@ JWT required. Applies one rider action to one of the rider's own jobs.
 **200**
 ```json
 {"message": {"ok": true,
-  "job": {"name": "DJ-2026-00002", "status": "Accepted",
+  "job": {"name": "DJ-2026-00002", "status": "Accepted", "return_status": null,
           "timestamps": {"assigned_at": "2026-12-04 09:00:12.000000", "accepted_at": "2026-12-04 09:05:40.000000",
                          "out_for_delivery_at": null, "arrived_at": null, "delivered_at": null,
                          "failed_at": null, "returned_at": null, "cancelled_at": null}},
@@ -394,7 +439,7 @@ JWT required. Applies one rider action to one of the rider's own jobs.
 status (captured). `job` holds the current state, so refresh the UI from it:
 ```json
 {"message": {"ok": false, "error": "invalid_transition", "message": "Can't arrive a delivery that is Assigned",
-  "job": {"name": "DJ-2026-00002", "status": "Assigned",
+  "job": {"name": "DJ-2026-00002", "status": "Assigned", "return_status": null,
           "timestamps": {"assigned_at": null, "accepted_at": null, "out_for_delivery_at": null, "arrived_at": null,
                          "delivered_at": null, "failed_at": null, "returned_at": null, "cancelled_at": null}}}}
 ```
@@ -403,7 +448,7 @@ status (captured). `job` holds the current state, so refresh the UI from it:
 ```json
 {"message": {"ok": false, "error": "event_id_conflict",
   "message": "client_event_id 3f1c…e9 was already used for a different action",
-  "job": {"name": "DJ-2026-00002", "status": "Accepted", "timestamps": {"…": "…"}}}}
+  "job": {"name": "DJ-2026-00002", "status": "Accepted", "return_status": null, "timestamps": {"…": "…"}}}}
 ```
 
 **403 `forbidden`**, for another rider's job (captured):
@@ -469,7 +514,7 @@ to the rider, who enters it in `submit_proof_of_delivery`.
 
 | HTTP | Body |
 |---|---|
-| 409 | `{"message": {"ok": false, "error": "invalid_transition", "message": "A delivery code can only be sent once the rider has arrived (this delivery is Out for Delivery)", "job": {"name": "DJ-2026-00002", "status": "Out for Delivery", "timestamps": {…}}}}` |
+| 409 | `{"message": {"ok": false, "error": "invalid_transition", "message": "A delivery code can only be sent once the rider has arrived (this delivery is Out for Delivery)", "job": {"name": "DJ-2026-00002", "status": "Out for Delivery", "return_status": null, "timestamps": {…}}}}` |
 | 409 | `{"message": {"ok": false, "error": "no_customer_phone", "message": "The customer has no phone number, so no code can be sent. Ask the dispatcher."}}` |
 | 409 | `{"message": {"ok": false, "error": "sms_unavailable", "message": "SMS isn't set up, so the delivery code can't be sent. Ask the dispatcher."}}` |
 | 409 | `{"message": {"ok": false, "error": "sms_failed", "message": "The delivery code couldn't be sent by SMS. Try again or ask the dispatcher."}}` |
@@ -482,9 +527,58 @@ to the rider, who enters it in `submit_proof_of_delivery`.
 
 For `no_customer_phone`, `sms_unavailable`, `sms_failed` and `otp_send_limit`,
 tell the rider to call the dispatcher, who can allow completion without a
-code (section 11).
+code (section 12).
 
-## 10. Complete the delivery: `ledgerctrl.ledgerctrl.api.delivery_ops_api.submit_proof_of_delivery`
+## 10. Upload a photo or signature: `ledgerctrl.ledgerctrl.api.rider_api.upload_pod_file`
+
+JWT required. Only for the rider's own job, and only while it is **Arrived**.
+Upload each image separately, **before** `submit_proof_of_delivery`, then pass
+the returned `file_url`s to it.
+
+**Request:** `POST` as `multipart/form-data` (not JSON), with the image in the
+form field `file` plus these fields:
+
+| Field | Required | Notes |
+|---|---|---|
+| `delivery_job` | yes | |
+| `kind` | yes | `photo` or `signature` |
+| `file` | yes | The image. Photos: JPEG, PNG or WebP. Signature: a PNG drawn on the phone. Max 5 MB. |
+
+- **Type check:** the server checks the image itself, not its file name or
+  declared content type.
+- **The stored copy may differ from what you sent:**
+  - It's re-saved without metadata (EXIF: location, device).
+  - Photos are downscaled so the longest side is at most **1600 px**, keeping
+    the aspect ratio, at quality 85.
+  - Signatures keep their size.
+
+  So don't compare sizes or checksums with the original.
+- **Private files:** only the rider who uploaded them and staff who can read
+  the delivery can open the URL, with the same `Authorization` header.
+- **Limit:** up to 10 uploads per arrival. Unused uploads are deleted
+  automatically after 7 days.
+
+**200**
+```json
+{"message": {"success_key": 1, "ok": true, "file_url": "/private/files/pod-photo-DJ-2026-00002-3f9a1c0b7e2d.jpg",
+  "file_name": "pod-photo-DJ-2026-00002-3f9a1c0b7e2d.jpg", "kind": "photo",
+  "size": 182344, "content_type": "image/jpeg"}}
+```
+
+**Errors**
+
+| HTTP | Body |
+|---|---|
+| 422 | `{"message": {"ok": false, "error": "file_required", "message": "Attach the image in the 'file' field"}}` |
+| 422 | `{"message": {"ok": false, "error": "file_too_large", "message": "Images must be 5 MB or smaller"}}` |
+| 422 | `{"message": {"ok": false, "error": "file_type_not_allowed", "message": "Only JPEG, PNG or WebP images are accepted"}}` (signature: `"Only PNG images are accepted"`; a damaged image: `"The file is not a readable image"`) |
+| 422 | `{"message": {"ok": false, "error": "validation_error", "message": "kind must be photo or signature"}}` |
+| 409 | `{"message": {"ok": false, "error": "upload_limit", "message": "Too many uploads for this delivery (10). Use the ones already uploaded."}}` |
+| 409 | `{"message": {"ok": false, "error": "invalid_transition", "message": "Photos and signatures can only be added once the rider has arrived (this delivery is Out for Delivery)", "job": {…}}}` |
+| 403 | `{"message": {"ok": false, "error": "forbidden", "message": "Not authorized for this delivery"}}` |
+| 404 | `{"message": {"ok": false, "error": "not_found", "message": "Delivery Job DJ-2026-99999 not found"}}` |
+
+## 11. Complete the delivery: `ledgerctrl.ledgerctrl.api.delivery_ops_api.submit_proof_of_delivery`
 
 JWT required. Only for the rider's own job, and only while it is **Arrived**.
 This is the only way to reach Delivered or Partially Delivered. It records a
@@ -496,32 +590,55 @@ Delivery Note.
 | `delivery_job` | string | yes | |
 | `client_event_id` | string | yes | A UUID per tap, reused on retries. (`idempotency_key` is accepted as the old name.) |
 | `recipient_name` | string | yes | Who received the goods |
-| `outcome` | string | no | `Delivered` (default) or `Partially Delivered`. For Partially Delivered, say what was left in `notes`; item quantities come later. |
+| `outcome` | string | no | `Delivered` (default) or `Partially Delivered` |
 | `otp` | string | when the job's `otp_required` is true | The 6-digit code the customer read out |
 | `recipient_phone` | string | no | |
 | `notes` | string | no | |
 | `lat`, `lng` | number | no | Where the rider was |
 | `device_time` | string | no | ISO-8601 with offset, as in `submit_job_event` |
-| `customer_signature`, `delivery_photograph` | string | no | File URLs. Accepted now; the upload flow comes in the next part of Feature J. |
+| `photo_urls` | list of strings (or a JSON string of one) | when `photo_required` | Up to 3 `file_url`s from `upload_pod_file` (`kind=photo`) |
+| `signature_url` | string | when `signature_required` | A `file_url` from `upload_pod_file` (`kind=signature`) |
+| `items` | list (or a JSON string of one) | for Partially Delivered | `[{"item": <items[].name from get_my_deliveries>, "delivered_qty": 1}]`, one entry for **every** item of the job |
+
+`delivery_photograph` and `customer_signature` are still accepted as old names
+for `photo_urls` and `signature_url`.
+
+**Partially Delivered:**
+- **Quantities:** list every item with `0 ≤ delivered_qty ≤ qty`. At least one
+  item must be (partly) delivered and at least one short; otherwise use
+  `Delivered`, or `fail` the delivery.
+- **What the server stores:** delivered and undelivered quantities on the job
+  and on the Proof of Delivery.
+- **The rider keeps holding the undelivered items:** they stay On delivery
+  (Busy) until the items are confirmed back (`return_items`, section 8).
+
+**Delivered:** `items` can be left out, and every item is recorded as fully
+delivered. If `items` is sent, it must list everything as fully delivered.
 
 How the server checks the delivery, in this order:
-1. **A dispatcher allowed this arrival without a code:** the delivery is
+1. **Evidence and quantities:** the photos, the signature and `items` are
+   checked first, so a missing photo never uses up a code attempt.
+2. **A dispatcher allowed this arrival without a code:** the delivery is
    recorded as `Dispatcher override`, and `otp` is ignored.
-2. **`otp` was sent:** it must match the latest code, unexpired and not locked.
-3. **No `otp`:** if codes are required, `otp_required`; otherwise the delivery
+3. **`otp` was sent:** it must match the latest code, unexpired and not locked.
+4. **No `otp`:** if codes are required, `otp_required`; otherwise the delivery
    is recorded as `Not required`.
 
 **200**
 ```json
 {"message": {"success_key": 1, "ok": true,
-  "job": {"name": "DJ-2026-00002", "status": "Delivered",
+  "job": {"name": "DJ-2026-00002", "status": "Delivered", "return_status": null,
           "timestamps": {"assigned_at": "2026-12-04 09:00:12.000000", "accepted_at": "2026-12-04 09:05:40.000000",
                          "out_for_delivery_at": "2026-12-04 09:20:03.000000", "arrived_at": "2026-12-04 14:18:55.000000",
                          "delivered_at": "2026-12-04 14:24:31.000000", "failed_at": null,
                          "returned_at": null, "cancelled_at": null}},
   "event_id": "DE-2026-00051", "duplicate": false, "pod": "POD-2026-00007",
-  "verification_method": "OTP", "job_status": "Delivered"}}
+  "verification_method": "OTP", "job_status": "Delivered", "return_status": null,
+  "items": [{"item": "b7f3c2a91d", "delivered_qty": 2.0, "undelivered_qty": 0.0}]}}
 ```
+For Partially Delivered, `job.status` and `job_status` are
+`"Partially Delivered"`, `return_status` is `"Pending"`, and `items` shows
+each row's undelivered quantity.
 `verification_method` is `OTP`, `Dispatcher override` or `Not required`.
 `job_status` repeats `job.status` for older callers.
 
@@ -543,13 +660,20 @@ How the server checks the delivery, in this order:
 | 404 | `{"message": {"ok": false, "error": "not_found", "message": "Delivery Job not found"}}` |
 | 422 | `{"message": {"ok": false, "error": "validation_error", "message": "Missing required parameter(s): recipient_name"}}` |
 | 422 | `{"message": {"ok": false, "error": "validation_error", "message": "outcome must be one of: Delivered, Partially Delivered"}}` |
+| 422 | `{"message": {"ok": false, "error": "photo_required", "message": "Take at least one photo of the delivered goods."}}` |
+| 422 | `{"message": {"ok": false, "error": "signature_required", "message": "Ask the customer to sign."}}` |
+| 422 | `{"message": {"ok": false, "error": "too_many_photos", "message": "At most 3 photos"}}` |
+| 422 | `{"message": {"ok": false, "error": "file_invalid", "message": "/private/files/pod-photo-DJ-2026-00009-ab12cd34ef56.jpg is not a photo you uploaded for this delivery"}}` (also `"The same photo was sent twice"`) |
+| 422 | `{"message": {"ok": false, "error": "items_required", "message": "List every item with its delivered quantity for a partial delivery"}}` (job without items: `"This delivery has no items; use Delivered or fail it"`) |
+| 422 | `{"message": {"ok": false, "error": "items_invalid", "message": "Every item must be listed; missing: b7f3c2a91d"}}` (others: `"Unknown item row …"`, `"Item row … is listed twice"`, `"delivered_qty for Retail Test Item (3.0) must be between 0 and 2.0"`, `"delivered_qty for … must be a number"`) |
+| 422 | `{"message": {"ok": false, "error": "not_partial", "message": "Everything was delivered: use outcome Delivered"}}` (also `"Nothing was delivered: fail the delivery instead"`, and for `Delivered` with short quantities `"Some items weren't delivered: use outcome Partially Delivered"`) |
 
 - **Wrong codes:** each one counts, even though the request fails. The 5th
   wrong code locks it (`otp_locked`), and the rider must send a new one
   (section 9).
 - **Expired or locked:** offer "Send new code".
 
-## 11. Completion flow
+## 12. Completion flow
 
 **With a code** (the job's `otp_required` is true):
 1. The job is **Arrived** (`submit_job_event` with `arrive`).
@@ -557,11 +681,16 @@ How the server checks the delivery, in this order:
    shows "Code sent to +2547****123", plus a **Resend** button that's disabled
    until `resend_after`.
 3. The customer reads the 6-digit code from their SMS to the rider.
-4. The rider enters the code and the recipient's name and taps **Delivered**
-   (or **Partially delivered** with notes). The app calls
-   `submit_proof_of_delivery` with `otp`.
-5. On `otp_invalid`, show `attempts_left`. On `otp_expired` or `otp_locked`,
-   go back to step 2. Success returns the Delivered job.
+4. The rider takes up to 3 photos and, if needed, the customer signs on the
+   screen. Upload each one with `upload_pod_file`. Uploading can start before
+   the code arrives.
+5. The rider enters the code and the recipient's name and taps **Delivered**,
+   or **Partially delivered** after entering the quantity delivered for each
+   item. The app calls `submit_proof_of_delivery` with `otp`, `photo_urls`,
+   `signature_url` and, for partial deliveries, `items`.
+6. On `otp_invalid`, show `attempts_left`. On `otp_expired` or `otp_locked`,
+   go back to step 2. Success returns the Delivered (or Partially Delivered)
+   job.
 
 **Without a code** (the job's `otp_required` is false):
 - **Why it's false:** codes aren't required on this server, or a dispatcher
@@ -569,17 +698,29 @@ How the server checks the delivery, in this order:
   the Command Center ("Allow without code", with a reason), for example
   because the customer has no phone or SMS isn't arriving.
 - **What the app does:** skip steps 2–3 and call `submit_proof_of_delivery`
-  without `otp`. The Proof of Delivery records the dispatcher and the reason.
+  without `otp`; photos, signature and items work the same way. The Proof of
+  Delivery records the dispatcher and the reason.
 - **Refreshing the flag:** after the rider calls the dispatcher, refresh
   `get_my_deliveries` to pick up `otp_required: false` for the job.
 - **Scope of an override:** it applies to the current arrival only. If the
   delivery fails and is attempted again, a new code or a new override is
   needed.
 
+**After a partial delivery** (`return_status` is `Pending`):
+1. The job stays in the rider's list with the **Return items** action
+   (`allowed_actions: ["return_items"]`), and the rider stays On delivery
+   (Busy). Availability can't be changed until the items are back.
+2. Back at the store, the rider taps **Return items**. The app calls
+   `submit_job_event` with `action: "return_items"` and a new
+   `client_event_id`.
+3. If the dispatcher has already confirmed it in the Command Center, the
+   job's `return_status` is `Returned`. The action no longer appears, and
+   sending it gives 409 `invalid_transition`.
+
 **Retired:** `delivery_note_events.close_delivery_note_with_otp` always
 returns `409 {"message": {"ok": false, "error": "deprecated", "message": "Delivery codes are now sent per delivery. Use rider_api.request_delivery_otp and delivery_ops_api.submit_proof_of_delivery."}}`.
 
-## 12. Location ping: `ledgerctrl.ledgerctrl.api.rider_api.update_location`
+## 13. Location ping: `ledgerctrl.ledgerctrl.api.rider_api.update_location`
 
 Out of scope for Feature E. It's documented here so the GPS feature uses the
 same contract. JWT required.
@@ -604,7 +745,7 @@ Errors:
 - **404** `not_found`.
 - **409** `invalid_transition`, `GPS is only recorded while a delivery is Out for Delivery or Arrived (this one is Assigned)`, with `job`.
 
-## 13. Statuses
+## 14. Statuses
 
 | Status | Meaning | Rider holds goods? |
 |---|---|---|
@@ -619,7 +760,7 @@ Errors:
 | Returned | Goods back at the store (terminal) | — |
 | Cancelled | Cancelled by a dispatcher (terminal) | — |
 
-## 14. Action → status
+## 15. Action → status
 
 | Action | From | To | Needs |
 |---|---|---|---|
@@ -629,7 +770,8 @@ Errors:
 | `arrive` | Out for Delivery | Arrived | — |
 | `fail` | Out for Delivery, Arrived | Failed | `reason` from `failure_reasons`; `notes` if `Other` |
 | `return` | Failed | Returned | — |
-| *(proof of delivery)* | Arrived | Delivered / Partially Delivered | `submit_proof_of_delivery` (section 10); the customer's code when required |
+| *(proof of delivery)* | Arrived | Delivered / Partially Delivered | `submit_proof_of_delivery` (section 11); the customer's code when required |
+| `return_items` | Partially Delivered, items pending return | *(stays Partially Delivered)*; `return_status` → `Returned` | — |
 
 Dispatchers, not the app, handle unassigning (Assigned or Accepted back to
 Pending Dispatch), cancelling, and re-dispatching a Failed job. When that

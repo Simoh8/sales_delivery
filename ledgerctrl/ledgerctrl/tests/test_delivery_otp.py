@@ -45,6 +45,7 @@ class TestDeliveryOtp(IntegrationTestCase):
         )
         frappe.db.set_single_value("Delivery Settings", "allow_multiple_active_deliveries", 1)
         frappe.db.set_single_value("Delivery Settings", "require_otp", 0)
+        frappe.db.set_single_value("Delivery Settings", {"require_photograph": 0, "require_signature": 0})
         frappe.db.set_single_value("SMS Settings", "sms_gateway_url", "")
         cls.user_a, cls.rider_a = cls._make_rider("a")
         cls.user_b, cls.rider_b = cls._make_rider("b")

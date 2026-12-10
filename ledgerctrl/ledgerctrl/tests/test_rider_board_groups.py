@@ -107,7 +107,8 @@ class TestRiderBoardGroups(IntegrationTestCase):
             job = self._job(status, rider)
             row = self._row(rider)
             self.assertEqual(row["board_group"], "on_delivery", status)
-            self.assertEqual(row["holding_jobs"], [{"name": job.name, "status": status}])
+            self.assertEqual(row["holding_jobs"], [{"name": job.name, "status": status,
+                                                   "return_status": None, "returning_qty": None}])
             self.assertEqual(row["active_job_count"], 1, "Failed jobs are counted")
             self.assertFalse(row["availability_mismatch"])
 
