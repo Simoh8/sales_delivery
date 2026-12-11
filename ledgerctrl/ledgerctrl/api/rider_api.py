@@ -3,7 +3,7 @@ from functools import wraps
 
 import frappe
 from frappe import _
-from frappe.utils import cint, now_datetime, nowdate, get_datetime
+from frappe.utils import cint, flt, getdate, now_datetime, nowdate, get_datetime
 from ledgerctrl.ledgerctrl.api.decorators import jwt_required
 from ledgerctrl.ledgerctrl import lifecycle as lc
 from ledgerctrl.ledgerctrl.doctype.rider_availability import rider_availability as ra
@@ -503,43 +503,36 @@ def get_my_shifts(limit=20):
     return {"success_key": 1, "data": shifts}
 
 
-@frappe.whitelist()
-@jwt_required
-@rider_endpoint
-def get_my_deliveries(status=None, limit=50, start=0):
-    """The logged-in rider's delivery jobs (paginated).
+# Job fields returned to the rider app (get_my_deliveries, get_my_runs).
+RIDER_JOB_FIELDS = [
+    "name", "customer", "customer_name", "customer_address",
+    "status", "priority", "scheduled_date", "scheduled_time",
+    "latitude", "longitude", "delivery_batch", "delivery_zone",
+    "number_of_attempts", "grand_total", "payment_status",
+    "completed_at", "creation", "delivery_note", "customer_contact",
+    "estimated_distance",  # km (DocType label "Estimated Distance (km)")
+    "address_display", "customer_delivery_charge as delivery_fee", "cod_expected",
+    "failure_reason", "return_status",
+    *(f"{field} as {api}" for api, field in lc.API_TIMESTAMPS.items()),
+]
 
-    Each job carries the lifecycle timestamps (assigned_at, accepted_at,
-    out_for_delivery_at, arrived_at, delivered_at, failed_at, returned_at,
-    cancelled_at; server time, null until reached) and allowed_actions.
-    """
-    rider = _require_rider()
-    employee = frappe.db.get_value("Rider Profile", rider, "employee")
-    # A job belongs to the rider if it's assigned via the Rider Profile OR
-    # directly via the driver Employee. A list of filter dicts would be
-    # ANDed, so this must use or_filters.
-    or_filters = {"rider_profile": rider}
-    if employee:
-        or_filters["driver"] = employee
-    jobs = frappe.get_all(
-        "Delivery Job",
-        filters={"status": status} if status else None,
-        or_filters=or_filters,
-        fields=[
-            "name", "customer", "customer_name", "customer_address",
-            "status", "priority", "scheduled_date", "scheduled_time",
-            "latitude", "longitude", "delivery_batch", "delivery_zone",
-            "number_of_attempts", "grand_total", "payment_status",
-            "completed_at", "creation", "delivery_note", "customer_contact",
-            "estimated_distance",  # km (DocType label "Estimated Distance (km)")
-            "address_display", "customer_delivery_charge as delivery_fee", "cod_expected",
-            "failure_reason", "return_status",
-            *(f"{field} as {api}" for api, field in lc.API_TIMESTAMPS.items()),
-        ],
-        order_by="scheduled_date asc, creation desc",
-        limit_start=int(start),
-        limit=min(int(limit), 100),
+
+def _rider_jobs_sql(where, params, order_by, limit=""):
+    """Delivery Jobs with their run stop number (stop_sequence; null outside a run)."""
+    cols = ", ".join(f"j.{f}" for f in RIDER_JOB_FIELDS)
+    return frappe.db.sql(
+        f"""SELECT {cols}, bi.stop_sequence
+            FROM `tabDelivery Job` j
+            LEFT JOIN `tabDelivery Batch Item` bi
+              ON bi.parenttype = 'Delivery Batch' AND bi.parent = j.delivery_batch AND bi.delivery_job = j.name
+            WHERE {where}
+            ORDER BY {order_by} {limit}""",
+        params, as_dict=True,
     )
+
+
+def _finish_jobs(jobs):
+    """Items, address, phone, timestamps as strings, allowed_actions, otp_required."""
     _add_job_details(jobs)
     for job in jobs:
         for api in lc.API_TIMESTAMPS:
@@ -552,7 +545,82 @@ def get_my_deliveries(status=None, limit=50, start=0):
                                                    arrived_at=job.get("arrived_at")))
             if job.status == lc.ARRIVED else otp_lib.otp_required()
         )
-    return {"success_key": 1, "ok": True, "data": jobs}
+    return jobs
+
+
+@frappe.whitelist()
+@jwt_required
+@rider_endpoint
+def get_my_deliveries(status=None, limit=50, start=0):
+    """The logged-in rider's delivery jobs (paginated).
+
+    Each job carries the lifecycle timestamps (assigned_at, accepted_at,
+    out_for_delivery_at, arrived_at, delivered_at, failed_at, returned_at,
+    cancelled_at; server time, null until reached), allowed_actions and, for
+    jobs in a Delivery Run, delivery_batch and stop_sequence. Sorted by
+    scheduled date; on each date, run jobs come first, grouped by run in stop
+    order, then standalone jobs (newest first).
+    """
+    rider = _require_rider()
+    # A job belongs to the rider if it's assigned via the Rider Profile OR
+    # directly via the driver Employee.
+    employee = frappe.db.get_value("Rider Profile", rider, "employee")
+    jobs = _rider_jobs_sql(
+        "(j.rider_profile = %(rider)s OR (%(employee)s != '' AND j.driver = %(employee)s))"
+        " AND (%(status)s = '' OR j.status = %(status)s)",
+        {"rider": rider, "employee": employee or "", "status": status or ""},
+        "j.scheduled_date ASC, (j.delivery_batch IS NULL OR j.delivery_batch = '') ASC, j.delivery_batch ASC,"
+        " bi.stop_sequence ASC, j.creation DESC",
+        "LIMIT %d OFFSET %d" % (min(int(limit), 100), max(int(start), 0)),
+    )
+    return {"success_key": 1, "ok": True, "data": _finish_jobs(jobs)}
+
+
+@frappe.whitelist()
+@jwt_required
+@rider_endpoint
+def get_my_runs():
+    """The rider's Delivery Runs: Assigned and In Progress ones, plus runs
+    completed today. Draft and Cancelled runs are never shown. Each run has
+    its stops in order; a stop has the same fields as get_my_deliveries."""
+    rider = _require_rider()
+    today = getdate(nowdate())
+    batches = frappe.get_all(
+        "Delivery Batch",
+        filters={"assigned_rider": rider,
+                 "batch_status": ["in", [lc.RUN_ASSIGNED, lc.RUN_IN_PROGRESS, lc.RUN_COMPLETED]]},
+        fields=["name", "batch_id", "batch_date", "batch_status", "assigned_vehicle",
+                "dispatch_time", "completion_time"],
+        order_by="batch_date asc, dispatch_time asc",
+    )
+    batches = [b for b in batches if b.batch_status != lc.RUN_COMPLETED
+               or (b.completion_time and getdate(b.completion_time) == today)]
+    out = []
+    for b in batches:
+        stops = _rider_jobs_sql(
+            "j.delivery_batch = %(run)s AND j.rider_profile = %(rider)s",
+            {"run": b.name, "rider": rider}, "bi.stop_sequence ASC",
+        )
+        _finish_jobs(stops)
+        delivered = sum(1 for s in stops if s.status in lc.DELIVERED_STATUSES)
+        failed = sum(1 for s in stops if s.status in (lc.FAILED, lc.RETURNED))
+        out.append({
+            "run": b.name,
+            "batch_id": b.batch_id,
+            "date": str(b.batch_date) if b.batch_date else None,
+            "status": b.batch_status,
+            "vehicle": b.assigned_vehicle,
+            "vehicle_plate": frappe.db.get_value("Vehicle", b.assigned_vehicle, "license_plate") if b.assigned_vehicle else None,
+            "dispatched_at": str(b.dispatch_time) if b.dispatch_time else None,
+            "completed_at": str(b.completion_time) if b.completion_time else None,
+            "total_stops": len(stops),
+            "delivered": delivered,
+            "failed": failed,
+            "remaining": sum(1 for s in stops if s.status not in lc.TERMINAL_STATUSES),
+            "cod_total": sum(flt(s.cod_expected) for s in stops if s.status not in lc.TERMINAL_STATUSES),
+            "stops": stops,
+        })
+    return {"success_key": 1, "ok": True, "data": out}
 
 
 def _add_job_details(jobs):
@@ -629,7 +697,7 @@ def get_my_batches():
     rider = _require_rider()
     batches = frappe.get_all(
         "Delivery Batch",
-        filters={"assigned_rider": rider},
+        filters={"assigned_rider": rider, "batch_status": ["!=", lc.RUN_DRAFT]},
         fields=[
             "name", "batch_id", "batch_date", "batch_status",
             "total_jobs", "completed_jobs", "pending_jobs", "failed_jobs",
@@ -646,7 +714,7 @@ def get_my_batches():
 def get_batch_detail(batch):
     rider = _require_rider()
     batch_doc = frappe.get_doc("Delivery Batch", batch)
-    if batch_doc.assigned_rider != rider:
+    if batch_doc.assigned_rider != rider or batch_doc.batch_status == lc.RUN_DRAFT:
         frappe.throw(_("Not authorized for this batch"), frappe.PermissionError)
     jobs = [
         {

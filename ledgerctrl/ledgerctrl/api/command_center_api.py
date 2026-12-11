@@ -15,6 +15,7 @@ from frappe.utils import nowdate, getdate, add_days, now_datetime, get_datetime
 from ledgerctrl.ledgerctrl.api.decorators import jwt_required, role_required
 from ledgerctrl.ledgerctrl.api import analytics_api
 from ledgerctrl.ledgerctrl import lifecycle as lc
+from ledgerctrl.ledgerctrl import runs
 from ledgerctrl.ledgerctrl.doctype.rider_availability import rider_availability as ra
 from ledgerctrl.ledgerctrl.doctype.delivery_otp import delivery_otp as otp_lib
 
@@ -790,7 +791,10 @@ def _rider_rows(only=None):
 @jwt_required
 @role_required(*MANAGER_ROLES)
 def get_dispatch_board_data():
-    """Unassigned jobs + available riders for the dispatch workspace."""
+    """Unassigned jobs + available riders for the dispatch workspace.
+
+    Jobs reserved for a Delivery Run (delivery_batch set) aren't unassigned:
+    they're on the run's page until it's dispatched or they're removed."""
     _manager_guard()
     unassigned = frappe.get_all(
         "Delivery Job",
@@ -798,6 +802,7 @@ def get_dispatch_board_data():
             "status": lc.PENDING_DISPATCH,
             "rider_profile": ["is", "not set"],
             "driver": ["is", "not set"],
+            "delivery_batch": ["is", "not set"],
         },
         fields=[
             "name", "customer", "customer_name", "status", "priority",
@@ -1489,44 +1494,21 @@ def _validate_assignment(delivery_job, rider, vehicle=None):
             _("Only {0} deliveries can be assigned (this one is {1})").format(lc.PENDING_DISPATCH, job.status),
             lc.InvalidTransitionError,
         )
+    if job.delivery_batch:
+        frappe.throw(
+            _("{0} is on run {1}: dispatch the run, or remove it from the run first").format(
+                delivery_job, job.delivery_batch),
+            lc.InvalidTransitionError,
+        )
 
-    rp = frappe.db.get_value(
-        "Rider Profile", rider,
-        ["name", "rider_name", "employment_status", "employee",
-         "default_vehicle", "company"],
-        as_dict=True,
-    )
-    if not rp:
-        frappe.throw(_("Rider Profile not found"), frappe.DoesNotExistError)
-    if rp.employment_status != "Active":
-        frappe.throw(_("Rider is not active"))
-
-    # Availability only: how long since the last location ping never matters
-    # here. A rider with no availability record is Offline (off duty).
-    avail = ra.availability_of(ra.current_availability_map([rider]).get(rider))
-    if avail in ra.NOT_ASSIGNABLE:
-        label = "Off duty" if avail == ra.OFFLINE else avail
-        frappe.throw(_("{0} is {1} and can't be assigned").format(rp.rider_name or rider, label))
-
-    # One-active-job rule for standalone jobs is enforced in DeliveryJob.transition.
+    # Rider: active and available (Busy is fine); vehicle: not in
+    # Maintenance / Inactive, not another rider's, latest inspection passed.
+    # The one-active-job rule for standalone jobs is enforced in
+    # DeliveryJob.transition.
+    rp = runs.check_rider(rider)
     vehicle = vehicle or rp.default_vehicle
     if vehicle:
-        assignment = frappe.db.get_value(
-            "Fleet Assignment",
-            {"vehicle": vehicle, "assignment_status": "Active"},
-            "rider",
-        )
-        if assignment and assignment != rider:
-            frappe.throw(_("Vehicle is currently assigned to another rider"))
-        inspections = frappe.get_all(
-            "Vehicle Inspection",
-            filters={"vehicle": vehicle},
-            fields=["inspection_result", "inspection_date"],
-            order_by="inspection_date desc",
-            limit_page_length=1,
-        )
-        if inspections and inspections[0].inspection_result == "Failed":
-            frappe.throw(_("Vehicle failed its latest inspection"))
+        runs.check_vehicle(vehicle, rider=rider)
     return job, rp, vehicle
 
 

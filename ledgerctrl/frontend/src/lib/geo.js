@@ -37,6 +37,12 @@ export function validPoints(points) {
   return (points || []).filter(p => p && isValidLatLng(p[0], p[1])).map(p => [Number(p[0]), Number(p[1])])
 }
 
+/** The store's [lat, lng] from Delivery Settings, or null if not set. */
+export function storeLocation() {
+  const s = defaults.store
+  return s && isValidLatLng(s.lat, s.lng) ? [Number(s.lat), Number(s.lng)] : null
+}
+
 /** The store (if configured) or Nairobi, as {center, zoom}. */
 export function defaultCenter() {
   const s = defaults.store

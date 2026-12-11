@@ -37,6 +37,20 @@ export const services = {
   dashboardMetrics: (company) => callApi(M.dashboardMetrics, { company: company || undefined }),
   allowWithoutCode: (delivery_job, reason) => callApi(M.allowWithoutCode, { delivery_job, reason }),
 
+  // delivery runs
+  getRun: (run) => callApi(M.getRun, { run }),
+  previewRun: (jobs, vehicle) => callApi(M.previewRun, { jobs: JSON.stringify(jobs), vehicle: vehicle || undefined }),
+  runCandidates: () => callApi(M.runCandidates),
+  openRuns: (date) => callApi(M.openRuns, { date: date || undefined }),
+  runOptions: (run) => callApi(M.runOptions, { run: run || undefined }),
+  saveRun: ({ run, batch_date, rider, vehicle, jobs, notes }) =>
+    callApi(M.saveRun, { run: run || undefined, batch_date, rider: rider || '', vehicle: vehicle || '', jobs: JSON.stringify(jobs), notes }),
+  dispatchRun: (run, confirm) => callApi(M.dispatchRun, { run, confirm: confirm ? 1 : 0 }),
+  addJobsToRun: (run, jobs, confirm) =>
+    callApi(M.addJobsToRun, { run, jobs: JSON.stringify(jobs), confirm: confirm ? 1 : 0 }),
+  removeJobFromRun: (run, delivery_job, reason) => callApi(M.removeJobFromRun, { run, delivery_job, reason }),
+  cancelRun: (run, reason) => callApi(M.cancelRun, { run, reason }),
+
   // analytics
   deliveryAnalytics: (frm, to, filters = {}) =>
     callApi(M.deliveryAnalytics, { frm, to, ...filters }),

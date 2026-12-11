@@ -124,11 +124,35 @@ The full contract, with every request, response and error body, is [docs/rider_a
 - **Assignment:** refused for Off duty, On Break or Unavailable riders; the one-active-standalone-job rule still applies when `allow_multiple_active_deliveries` is off.
 - **Changing it:** the rider (`rider_api.set_availability`) or a Delivery Dispatcher, Supervisor, Manager or System Manager (`command_center_api.set_rider_availability`, the selector on the Dispatch Board). While the rider holds a job that is Out for Delivery, Arrived or Failed, every change is refused (409 `on_delivery`).
 
-### Delivery Run (DocType: Delivery Batch)
+### Delivery Run (DocType: Delivery Batch) (Feature I)
 
-Draft → Assigned (dispatch: every Pending Dispatch job is assigned to the run's rider) → In Progress (when its first job is Out for Delivery) → Completed (when every job is terminal; Failed isn't, until the goods are Returned).
+A dispatcher groups Pending Dispatch deliveries into one run for one rider and one vehicle, in a stop order they set by hand. There is no route optimisation (post-MVP). In the Command Center, the Delivery Runs page and the Dispatch Board have **New run**; each unassigned card has **Add to run**. The rules live on `DeliveryBatch` and in `ledgerctrl/ledgerctrl/runs.py`, and the endpoints are in `api/runs_api.py`.
 
-**Cancelled:** Dispatcher or Manager, only before In Progress. Its Assigned and Accepted jobs go back to Pending Dispatch and leave the run.
+- **Draft:** the date, rider, vehicle, stops and stop order can be edited. The jobs stay Pending Dispatch but are **reserved**: their `delivery_batch` is set, they leave the unassigned list, and they can't be assigned on their own. The stop order is the order of the rows (`stop_sequence` = 1, 2, …).
+- **Dispatch** (Draft → Assigned) is all or nothing. It needs all of the following:
+  - a rider who is active and not Off duty or On Break (Busy is allowed);
+  - a vehicle that isn't Maintenance or Inactive, isn't on another Assigned or In Progress run, isn't assigned to another rider, and didn't fail its latest inspection;
+  - a known weight within capacity;
+  - every stop still Pending Dispatch with no rider.
+
+  Then every stop goes to Assigned with the run's rider and vehicle, the run goes to Assigned, and the vehicle goes to Assigned. If anything fails, nothing changes.
+- **Warnings** need confirming before dispatch: stops with no address, items with no weight, or a vehicle with no capacity set. They never block.
+- **Weight:** qty × the item's unit conversion × Item `weight_per_unit`, converted to kg through UOM Conversion Factor. Items that can't be weighed are listed as "weight unknown". Only the known weight is checked against the vehicle's `custom_capacity_kg`, and going over it blocks dispatch. Volume isn't checked (BACKLOG).
+- **Assigned / In Progress:**
+  - A dispatcher can add stops. They're assigned straight away, after the same checks as dispatch: capacity uses the open stops plus the new ones, and warnings cover the new stops only. If anything fails, nothing is added.
+  - A dispatcher can remove a stop that is still Assigned or Accepted. The run's only stop can't be removed; cancel the run instead.
+  - Riders accept stops one by one.
+- **Leaving a run:**
+  - A job that goes back to Pending Dispatch leaves an Assigned or In Progress run (`DeliveryBatch.release_job`, called from `DeliveryJob.transition`). This covers a rider rejecting it, a dispatcher unassigning, reassigning or removing it, and a dispatcher re-dispatching it after it Failed.
+  - A job cancelled while its run is a Draft leaves the Draft.
+  - A dispatched run left with no stops is cancelled.
+- **In Progress** when the first stop is Out for Delivery. **Completed** when every stop is terminal; Failed isn't terminal until the goods are Returned. Completed frees the vehicle (back to Available).
+- **Cancelled:** a Dispatcher or Manager, only before In Progress, with a reason. Its Assigned and Accepted stops go back to Pending Dispatch and leave the run; the vehicle is freed. The run keeps its rows as history.
+- **Single assignments** also refuse a vehicle in Maintenance or Inactive, but they never change a vehicle's status.
+- **Vehicle fields:** Vehicle `custom_capacity_kg` and `custom_vehicle_status` (Available / Assigned / Maintenance / Inactive). Assigned is set and cleared by runs; Maintenance and Inactive are set by hand.
+- **Desk edits:** a dispatched run's status, stops, rider and vehicle change only through these actions. Delivery Riders can read runs but not edit them.
+- **Rider app:** `rider_api.get_my_runs`; `get_my_deliveries` returns `stop_sequence` and lists run stops in order. Draft runs are never shown to riders.
+- **Delivery Trip** (ERPNext) stays frozen: runs never create or link one.
 
 ### GPS (implemented)
 

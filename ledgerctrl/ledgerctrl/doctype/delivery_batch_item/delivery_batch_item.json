@@ -1,6 +1,6 @@
 {
  "actions": [],
- "autoname": "field:delivery_job",
+ "autoname": "hash",
  "creation": "2026-01-01 00:00:00.000000",
  "doctype": "DocType",
  "engine": "InnoDB",
@@ -16,8 +16,7 @@
    "in_list_view": 1,
    "label": "Delivery Job",
    "options": "Delivery Job",
-   "reqd": 1,
-   "unique": 1
+   "reqd": 1
   },
   {
    "fieldname": "stop_sequence",
@@ -32,7 +31,7 @@
   }
  ],
  "istable": 1,
- "modified": "2026-01-01 00:00:00.000000",
+ "modified": "2026-12-11 11:00:00.000000",
  "modified_by": "Administrator",
  "module": "Ledgerctrl",
  "name": "Delivery Batch Item",

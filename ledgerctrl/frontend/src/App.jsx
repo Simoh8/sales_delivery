@@ -10,6 +10,8 @@ import Fleet from './pages/Fleet'
 import RiderPerformance from './pages/RiderPerformance'
 import ReportsPage from './pages/Reports'
 import GenericList from './pages/GenericList'
+import RunDetail from './pages/RunDetail'
+import RunEditor from './pages/RunEditor'
 import Login from './pages/Login'
 
 function RequireAuth({ children }) {
@@ -29,6 +31,9 @@ export default function App() {
       <Route path="/deliveries" element={<L><GenericList configKey="deliveries" /></L>} />
       <Route path="/dispatch" element={<L><Dispatch /></L>} />
       <Route path="/batches" element={<L><GenericList configKey="batches" /></L>} />
+      <Route path="/batches/new" element={<L><RunEditor /></L>} />
+      <Route path="/batches/:name/edit" element={<L><RunEditor /></L>} />
+      <Route path="/batches/:name" element={<L><RunDetail /></L>} />
       <Route path="/trips" element={<L><GenericList configKey="trips" /></L>} />
       <Route path="/attempts" element={<L><GenericList configKey="attempts" /></L>} />
       <Route path="/exceptions" element={<L><GenericList configKey="exceptions" /></L>} />

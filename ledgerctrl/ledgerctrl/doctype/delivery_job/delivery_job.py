@@ -168,7 +168,9 @@ class DeliveryJob(Document):
         if self.delivery_batch:
             from ledgerctrl.ledgerctrl.doctype.delivery_batch.delivery_batch import DeliveryBatch
 
-            DeliveryBatch.refresh_batch_stats(self.delivery_batch)
+            # Rolls the run up, or takes the job out of it (back to Pending
+            # Dispatch from a dispatched run; cancelled from a Draft).
+            DeliveryBatch.after_job_transition(self, old_status, new_status)
 
         return frappe._dict(event=event.name, duplicate=False, attempt=attempt)
 

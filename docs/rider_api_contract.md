@@ -200,6 +200,11 @@ JWT required. No parameters.
 JWT required. Returns the rider's jobs: those assigned through their Rider
 Profile or their driver Employee.
 
+**Order:** by `scheduled_date`; on each date, jobs in a Delivery Run come
+first, grouped by run and in stop order (`stop_sequence`), then standalone
+jobs, newest first. To show runs as a list of stops, use `get_my_runs`
+(section 16).
+
 | Param | Type | Required | Notes |
 |---|---|---|---|
 | `status` | string | no | One status from section 14 |
@@ -217,7 +222,7 @@ Profile or their driver Employee.
   "status": "Out for Delivery", "priority": "Normal",
   "scheduled_date": "2026-12-04", "scheduled_time": "9:30:00",
   "latitude": -1.2864, "longitude": 36.8172,
-  "delivery_batch": null, "delivery_zone": null,
+  "delivery_batch": null, "stop_sequence": null, "delivery_zone": null,
   "number_of_attempts": 0, "grand_total": 1150.0, "payment_status": "Unpaid",
   "cod_expected": 1150.0, "delivery_fee": 150.0,
   "estimated_distance": 3.5,
@@ -251,6 +256,8 @@ Profile or their driver Employee.
 - `payment_status` and `cod_expected`: what the customer still owes, from the
   Delivery Note or its Sales Invoice. Collect `cod_expected` (0 when Paid).
 - `estimated_distance` is in **km**.
+- `delivery_batch` / `stop_sequence`: the Delivery Run the job is on and its
+  stop number (1, 2, …), or `null` for a standalone job.
 - `latitude`/`longitude` of `0, 0` mean "no coordinates".
 - Each lifecycle timestamp (`assigned_at` … `cancelled_at`) is server time, or
   `null` until that step happens.
@@ -787,3 +794,74 @@ Pending Dispatch), cancelling, and re-dispatching a Failed job. When that
 happens, the next `get_my_deliveries` shows it, and any action the rider
 sends gets 409 `invalid_transition` (or 403 once the job is no longer
 theirs).
+
+## 16. Delivery Runs: `ledgerctrl.ledgerctrl.api.rider_api.get_my_runs`
+
+JWT required. No parameters. The rider's Delivery Runs (a dispatcher groups
+several deliveries into one run for one rider and vehicle):
+
+- runs that are **Assigned** (dispatched, not started) or **In Progress**;
+- plus runs **Completed** today.
+
+Draft runs (still being planned) and Cancelled runs are never returned.
+Sorted by run date, then dispatch time.
+
+**200** (one run, one stop shown)
+```json
+{"message": {"success_key": 1, "ok": true, "data": [{
+  "run": "DB-20261211-0003",
+  "batch_id": "DB-20261211-0003",
+  "date": "2026-12-11",
+  "status": "Assigned",
+  "vehicle": "KDA 123A", "vehicle_plate": "KDA 123A",
+  "dispatched_at": "2026-12-11 08:45:10.000000",
+  "completed_at": null,
+  "total_stops": 3, "delivered": 0, "failed": 0, "remaining": 3,
+  "cod_total": 2300.0,
+  "stops": [{
+    "name": "DJ-2026-00012",
+    "stop_sequence": 1,
+    "delivery_batch": "DB-20261211-0003",
+    "status": "Assigned",
+    "customer": "CUST-A", "customer_name": "Retail Test Customer A",
+    "address_display": "Street 1, Nairobi, Kenya",
+    "customer_phone": "+254700000001",
+    "latitude": -1.2864, "longitude": 36.8172,
+    "cod_expected": 1150.0, "delivery_fee": 150.0,
+    "allowed_actions": ["accept", "reject"],
+    "otp_required": true,
+    "items": [{"name": "b7f3c2a91d", "item_code": "X", "item_name": "Retail Test Item",
+               "qty": 2.0, "uom": "Nos", "rate": 500.0, "amount": 1000.0,
+               "delivered_qty": 0.0, "undelivered_qty": 0.0}],
+    "...": "every other field of a get_my_deliveries job (section 4)"
+  }]
+}]}}
+```
+
+- `stops` are in stop order. Each stop is a full job, with exactly the
+  fields of a `get_my_deliveries` job (section 4), so the same screens and
+  actions work for both.
+- The rider accepts, starts and completes each stop on its own, with
+  `submit_job_event` (section 8) and `submit_proof_of_delivery`
+  (section 11). There is no "accept the whole run" action.
+- `status` is the run's status: `Assigned` → `In Progress` (once any stop is
+  Out for Delivery) → `Completed` (every stop Delivered, Partially
+  Delivered, Returned or Cancelled; a Failed stop counts once its goods are
+  Returned).
+- `delivered` counts Delivered and Partially Delivered stops; `failed`
+  counts Failed and Returned stops; `remaining` counts stops that aren't
+  finished yet.
+- `cod_total`: the sum of `cod_expected` over the remaining stops.
+- `vehicle` / `vehicle_plate`: the vehicle the dispatcher chose for the run.
+- A stop can leave the run while the run is going. That happens when the
+  rider rejects it, or a dispatcher removes, unassigns or reassigns it. It
+  then disappears from `stops`, and `get_my_deliveries` shows its new state.
+  A dispatcher can also add stops to a dispatched run: they arrive as new
+  `Assigned` stops at the end.
+- `stop_sequence` can have gaps for a moment while a stop is removed; sort
+  by it and don't treat it as an index.
+
+Errors: 403 `forbidden` (same body as section 3).
+
+The older `get_my_batches` / `get_batch_detail` stay for the current app but
+are deprecated: use `get_my_runs`. They no longer return Draft runs.

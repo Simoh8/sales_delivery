@@ -6,6 +6,7 @@ def after_install():
     create_vehicle_type_field()
     create_delivery_note_otp_fields()
     create_delivery_note_delivery_fields()
+    create_vehicle_run_fields()
     create_roles()
 
 
@@ -99,6 +100,35 @@ def create_vehicle_type_field():
             "insert_after": "model",
         }
     ).insert(ignore_permissions=True)
+
+
+VEHICLE_RUN_FIELDS = [
+    {
+        "fieldname": "custom_capacity_kg", "label": "Capacity (kg)", "fieldtype": "Float",
+        "insert_after": "vehicle_type", "non_negative": 1,
+        "description": "Most weight the vehicle carries. Dispatching a Delivery Run checks the run's weight against it.",
+    },
+    {
+        "fieldname": "custom_vehicle_status", "label": "Vehicle Status", "fieldtype": "Select",
+        "insert_after": "custom_capacity_kg", "options": "Available\nAssigned\nMaintenance\nInactive",
+        "default": "Available", "in_list_view": 1, "in_standard_filter": 1,
+        "description": "Assigned while the vehicle is on a Delivery Run (set automatically). "
+                       "Maintenance and Inactive vehicles can't be assigned.",
+    },
+]
+
+
+def create_vehicle_run_fields():
+    """Vehicle capacity and status for Delivery Runs (Feature I)."""
+    for spec in VEHICLE_RUN_FIELDS:
+        name = frappe.db.get_value("Custom Field", {"dt": "Vehicle", "fieldname": spec["fieldname"]})
+        if name:
+            doc = frappe.get_doc("Custom Field", name)
+            doc.update(spec)
+            doc.save(ignore_permissions=True)
+        else:
+            frappe.get_doc({"doctype": "Custom Field", "dt": "Vehicle", **spec}).insert(ignore_permissions=True)
+    frappe.clear_cache(doctype="Vehicle")
 
 
 def create_roles():

@@ -373,10 +373,18 @@ class TestDeliveryLifecycle(IntegrationTestCase):
     # --- runs ------------------------------------------------------------
 
     def _make_run(self, jobs):
+        # Dispatch needs an available rider and a vehicle (Feature I).
+        from ledgerctrl.ledgerctrl.doctype.rider_availability.rider_availability import RiderAvailability
+
+        RiderAvailability.set_status(self.rider_a, "Available")
+        vehicle = frappe.get_doc({
+            "doctype": "Vehicle", "license_plate": "LC" + uuid.uuid4().hex[:6].upper(), "make": "Test",
+            "model": "Van", "last_odometer": 0, "fuel_type": "Petrol", "uom": "Unit",
+        }).insert(ignore_permissions=True).name
         return frappe.get_doc({
             "doctype": "Delivery Batch", "batch_id": f"LC-RUN-{uuid.uuid4().hex[:8]}",
             "batch_date": nowdate(), "company": self.company,
-            "assigned_rider": self.rider_a, "assigned_employee": self.emp_a,
+            "assigned_rider": self.rider_a, "assigned_employee": self.emp_a, "assigned_vehicle": vehicle,
             "jobs": [{"delivery_job": j.name, "stop_sequence": i + 1} for i, j in enumerate(jobs)],
         }).insert(ignore_permissions=True)
 
@@ -385,7 +393,7 @@ class TestDeliveryLifecycle(IntegrationTestCase):
         run = self._make_run([j1, j2])
         self.assertEqual(run.batch_status, lc.RUN_DRAFT)
         frappe.set_user(self.dispatcher)
-        run.dispatch()
+        run.dispatch(confirm=True)  # items have no weight: confirm the warning
         run.reload()
         self.assertEqual(run.batch_status, lc.RUN_ASSIGNED)
         self.assertEqual(
@@ -419,7 +427,7 @@ class TestDeliveryLifecycle(IntegrationTestCase):
         j1, j2 = self._new_job(), self._new_job()
         run = self._make_run([j1, j2])
         frappe.set_user(self.dispatcher)
-        run.dispatch()
+        run.dispatch(confirm=True)  # items have no weight: confirm the warning
         frappe.set_user(self.user_a)
         j1.reload()
         j1.transition(lc.ACCEPTED, actor_role=lc.RIDER)

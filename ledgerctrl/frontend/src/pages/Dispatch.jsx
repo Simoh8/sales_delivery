@@ -9,7 +9,9 @@ import {
 } from '../lib/status'
 import { withValidLatLng } from '../lib/geo'
 import { sortRiderOptions, riderOptionLabel } from '../lib/riders'
-import { Bike, Package, CheckCircle2, RefreshCw, AlertTriangle } from 'lucide-react'
+import { Bike, Package, CheckCircle2, RefreshCw, AlertTriangle, Layers } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+import { useConfirmedAction } from '../components/runs'
 
 // Availability is what the rider or a dispatcher set (Busy comes from the
 // lifecycle). How long ago the rider was last seen is shown separately and
@@ -28,12 +30,16 @@ export default function Dispatch() {
   const [busyRider, setBusyRider] = useState(null)
   const [toast, setToast] = useState(null)
   const [zoneFilter, setZoneFilter] = useState('')
+  const [openRuns, setOpenRuns] = useState([])
+  const navigate = useNavigate()
+  const confirm = useConfirmedAction()
 
   const load = useCallback(async () => {
     setLoading(true)
     try {
-      const res = await services.dispatchBoard()
+      const [res, runsRes] = await Promise.all([services.dispatchBoard(), services.openRuns().catch(() => null)])
       setData(res)
+      setOpenRuns(runsRes?.runs || [])
       setError(null)
       markSynced()
     } catch (e) {
@@ -74,6 +80,25 @@ export default function Dispatch() {
     }
   }
 
+  // "Add to run": a Draft run reserves the job; a dispatched run assigns it
+  // straight away (capacity and availability checked, warnings confirmed).
+  const addToRun = async (jobName, run) => {
+    if (!run) return
+    if (run === '__new__') { navigate(`/batches/new?jobs=${encodeURIComponent(jobName)}`); return }
+    setBusyJob(jobName)
+    try {
+      const res = await confirm.run(c => services.addJobsToRun(run, [jobName], c), { title: `Add ${jobName} to ${run}?`, label: 'Add anyway' })
+      if (res) {
+        showToast(true, `${jobName} added to run ${run}`)
+        await load()
+      }
+    } catch (e) {
+      showToast(false, `${jobName}: ${e.message}`)
+    } finally {
+      setBusyJob(null)
+    }
+  }
+
   const setAvailability = async (r, status) => {
     if (!status || status === r.availability_status) return
     setBusyRider(r.rider)
@@ -98,6 +123,10 @@ export default function Dispatch() {
         <h2 className="text-sm font-semibold text-slate-900">Dispatch board</h2>
         <span className="text-xs text-slate-400">{jobs.length} unassigned · {availableRiders.length} available · {assignedRiders.length} assigned · {onDeliveryRiders.length} on delivery</span>
         <div className="ml-auto flex items-center gap-2">
+          <button onClick={() => navigate('/batches/new')}
+            className="flex items-center gap-1.5 rounded-md bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-slate-700">
+            <Layers size={12} /> New run
+          </button>
           <Select value={zoneFilter} onChange={setZoneFilter} options={zones} placeholder="All zones" className="w-40" />
           <button
             onClick={refresh}
@@ -117,6 +146,7 @@ export default function Dispatch() {
         </div>
       )}
 
+      {confirm.dialog}
       {toast && (
         <div className={`shrink-0 border-b px-4 py-2 text-xs ${toast.ok ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-rose-200 bg-rose-50 text-rose-700'}`}>
           {toast.text}
@@ -173,6 +203,20 @@ export default function Dispatch() {
                       {busyJob === j.name ? '…' : <CheckCircle2 size={11} />}
                     </button>
                   </div>
+                  <select
+                    value=""
+                    disabled={busyJob === j.name}
+                    onChange={e => addToRun(j.name, e.target.value)}
+                    className="mt-1.5 h-7 w-full rounded border border-dashed border-slate-300 px-1.5 text-[11px] text-slate-600"
+                  >
+                    <option value="">Add to run…</option>
+                    {openRuns.map(run => (
+                      <option key={run.name} value={run.name}>
+                        {run.batch_id || run.name} · {run.batch_status}{run.rider_name ? ` · ${run.rider_name}` : ''} · {run.total_jobs} stop(s)
+                      </option>
+                    ))}
+                    <option value="__new__">＋ New run with this delivery</option>
+                  </select>
                 </div>
               ))}
             </div>

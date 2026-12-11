@@ -6,7 +6,13 @@ import VehicleSnapshot from '../components/snapshots/VehicleSnapshot'
 import { fmtNum } from '../lib/format'
 import { Search } from 'lucide-react'
 
-const FIELDS = 'name,license_plate,vehicle_type,make,model,last_odometer,employee,location,fuel_type,acquisition_date,vehicle_value'
+const FIELDS = 'name,license_plate,vehicle_type,make,model,last_odometer,employee,location,fuel_type,acquisition_date,vehicle_value,custom_capacity_kg,custom_vehicle_status'
+const VEHICLE_STATUS_COLORS = {
+  Available: 'border-emerald-200 bg-emerald-50 text-emerald-700',
+  Assigned: 'border-sky-200 bg-sky-50 text-sky-700',
+  Maintenance: 'border-amber-200 bg-amber-50 text-amber-700',
+  Inactive: 'border-slate-200 bg-slate-100 text-slate-500',
+}
 const PAGE_SIZE = 25
 const TYPES = ['Motorcycle', 'Pickup', 'Van', 'Truck', 'Other']
 
@@ -64,6 +70,8 @@ export default function Fleet() {
             columns={[
               { key: 'license_plate', label: 'Registration', render: r => <span className="font-mono text-xs font-semibold">{r.license_plate || r.name}</span> },
               { key: 'vehicle_type', label: 'Type', render: r => <Badge className="border-slate-200 bg-slate-50 text-slate-600">{r.vehicle_type || '—'}</Badge> },
+              { key: 'custom_vehicle_status', label: 'Status', render: r => <Badge className={VEHICLE_STATUS_COLORS[r.custom_vehicle_status] || VEHICLE_STATUS_COLORS.Available}>{r.custom_vehicle_status || 'Available'}</Badge> },
+              { key: 'custom_capacity_kg', label: 'Capacity', render: r => r.custom_capacity_kg ? `${fmtNum(r.custom_capacity_kg)} kg` : '—', className: 'text-right' },
               { key: 'make', label: 'Make', render: r => [r.make, r.model].filter(Boolean).join(' ') || '—' },
               { key: 'employee', label: 'Assigned employee' },
               { key: 'last_odometer', label: 'Odometer', render: r => r.last_odometer != null ? `${fmtNum(r.last_odometer)} km` : '—', className: 'text-right' },

@@ -48,7 +48,7 @@ export const PAGE_CONFIGS = {
       { key: 'assigned_rider', label: 'Rider', link: 'Rider Profile', linkField: 'rider_name' },
     ],
     columns: [
-      { key: 'batch_id', label: 'Batch', render: r => <span className="font-mono text-xs font-medium">{r.batch_id || r.name}</span> },
+      { key: 'batch_id', label: 'Run', render: r => <span className="font-mono text-xs font-medium">{r.batch_id || r.name}</span> },
       { key: 'batch_date', label: 'Date', render: r => fmtD(r.batch_date) },
       { key: 'assigned_rider', label: 'Rider' },
       { key: 'assigned_vehicle', label: 'Vehicle' },
@@ -56,8 +56,10 @@ export const PAGE_CONFIGS = {
       { key: 'total_jobs', label: 'Jobs', className: 'text-right' },
       { key: 'completed_jobs', label: 'Done', className: 'text-right' },
       { key: 'failed_jobs', label: 'Failed', className: 'text-right' },
-      { key: 'dispatch_time', label: 'Assigned', render: r => fmtDT(r.dispatch_time) },
+      { key: 'dispatch_time', label: 'Dispatched', render: r => fmtDT(r.dispatch_time) },
     ],
+    onRow: 'run',
+    newAction: { label: 'New run', to: '/batches/new', roles: ['Delivery Dispatcher', 'Delivery Supervisor', 'Delivery Manager'] },
   },
   trips: {
     title: 'Delivery Trips',

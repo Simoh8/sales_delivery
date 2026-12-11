@@ -52,6 +52,19 @@ function isCsrfError(e) {
     (typeof e?.body?.exception === 'string' && e.body.exception.includes('CSRFTokenError'))
 }
 
+// The message frappe.throw() sent (first _server_messages entry), else the
+// exception text without its "frappe.exceptions.ValidationError: " prefix.
+function serverMessage(body) {
+  try {
+    const first = JSON.parse(body?._server_messages || '[]')[0]
+    const text = first && (JSON.parse(first).message || first)
+    if (text) return String(text).replace(/<[^>]+>/g, '')
+  } catch { /* fall through */ }
+  return typeof body?.exception === 'string'
+    ? body.exception.replace(/^[\w.]+(Error|Exception)[^:]*:\s*/, '')
+    : body?.exception
+}
+
 async function rawCall(method, params = {}, { auth = true, method: httpMethod = 'POST' } = {}) {
   const headers = { 'Content-Type': 'application/json' }
   if (httpMethod !== 'GET') {
@@ -74,7 +87,7 @@ async function rawCall(method, params = {}, { auth = true, method: httpMethod = 
   let body
   try { body = JSON.parse(text) } catch { body = { raw: text } }
   if (!res.ok) {
-    const msg = body?.exception || body?.message || body?.raw || `HTTP ${res.status}`
+    const msg = serverMessage(body) || body?.message || body?.raw || `HTTP ${res.status}`
     const err = new Error(typeof msg === 'string' ? msg : JSON.stringify(msg))
     err.status = res.status
     err.body = body
@@ -168,4 +181,15 @@ export const M = {
   doctypeFields: 'ledgerctrl.ledgerctrl.api.command_center_api.get_doctype_fields',
   listDoctype: 'ledgerctrl.ledgerctrl.api.command_center_api.list_doctype',
   filterOptions: 'ledgerctrl.ledgerctrl.api.command_center_api.get_filter_options',
+  // Delivery Runs (DocType: Delivery Batch)
+  getRun: 'ledgerctrl.ledgerctrl.api.runs_api.get_run',
+  previewRun: 'ledgerctrl.ledgerctrl.api.runs_api.preview_run',
+  runCandidates: 'ledgerctrl.ledgerctrl.api.runs_api.get_run_candidates',
+  openRuns: 'ledgerctrl.ledgerctrl.api.runs_api.get_open_runs',
+  runOptions: 'ledgerctrl.ledgerctrl.api.runs_api.get_run_options',
+  saveRun: 'ledgerctrl.ledgerctrl.api.runs_api.save_run',
+  dispatchRun: 'ledgerctrl.ledgerctrl.api.runs_api.dispatch_run',
+  addJobsToRun: 'ledgerctrl.ledgerctrl.api.runs_api.add_jobs_to_run',
+  removeJobFromRun: 'ledgerctrl.ledgerctrl.api.runs_api.remove_job_from_run',
+  cancelRun: 'ledgerctrl.ledgerctrl.api.runs_api.cancel_run',
 }

@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useSearchParams, useNavigate } from 'react-router-dom'
+import { useAuth } from '../context/AuthContext'
 import { services } from '../lib/services'
 import { useFilters } from '../context/FiltersContext'
 import { DataTable, Spinner, ErrorState, Select, EmptyState } from '../components/ui'
@@ -30,6 +31,8 @@ export default function GenericList({ configKey }) {
   const [linkOptions, setLinkOptions] = useState({})
   const [q, setQ] = useState(urlQ)
   const [snap, setSnap] = useState(null) // {type, id}
+  const navigate = useNavigate()
+  const { hasRole } = useAuth()
 
   // load link-field options once
   useEffect(() => {
@@ -82,7 +85,8 @@ export default function GenericList({ configKey }) {
 
   const onRow = cfg.onRow
     ? (row) => {
-        if (cfg.onRow === 'delivery') setSnap({ type: 'delivery', id: row.name })
+        if (cfg.onRow === 'run') navigate(`/batches/${encodeURIComponent(row.name)}`)
+        else if (cfg.onRow === 'delivery') setSnap({ type: 'delivery', id: row.name })
         else if (cfg.onRow === 'rider') setSnap({ type: 'rider', id: row.rider || row.name })
         else if (cfg.onRow === 'vehicle') setSnap({ type: 'vehicle', id: row.vehicle || row.name })
       }
@@ -116,6 +120,12 @@ export default function GenericList({ configKey }) {
               placeholder="Search job / customer…"
               className="h-8 w-52 rounded-md border border-slate-200 px-2.5 text-xs outline-none focus:border-sky-400"
             />
+          )}
+          {cfg.newAction && hasRole(...cfg.newAction.roles) && (
+            <button onClick={() => navigate(cfg.newAction.to)}
+              className="h-8 rounded-md bg-slate-900 px-3 text-xs font-medium text-white hover:bg-slate-700">
+              {cfg.newAction.label}
+            </button>
           )}
           {filterList.map(f => (
             <Select

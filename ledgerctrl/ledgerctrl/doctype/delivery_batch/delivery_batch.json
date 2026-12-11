@@ -87,7 +87,9 @@
    "fieldname": "delivery_trip",
    "fieldtype": "Link",
    "label": "Delivery Trip",
-   "options": "Delivery Trip"
+   "options": "Delivery Trip",
+   "hidden": 1,
+   "description": "Not used (Delivery Trip is frozen)."
   },
   {
    "fieldname": "delivery_zone",
@@ -192,7 +194,7 @@
    "link_fieldname": "delivery_batch"
   }
  ],
- "modified": "2026-12-04 10:04:23.000000",
+ "modified": "2026-12-11 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Ledgerctrl",
  "name": "Delivery Batch",
@@ -237,8 +239,7 @@
    "email": 1,
    "print": 1,
    "read": 1,
-   "role": "Delivery Rider",
-   "write": 1
+   "role": "Delivery Rider"
   },
   {
    "read": 1,

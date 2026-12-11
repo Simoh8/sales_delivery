@@ -8,7 +8,6 @@ Known issues we've chosen not to fix yet.
 - **Dispatcher buttons for the lifecycle (Command Center).** These endpoints have no UI yet:
   - `command_center_api.cancel_delivery`, `redispatch_delivery` (Failed → Pending Dispatch) and `mark_returned`;
   - `unassign_delivery` for Accepted jobs.
-  Delivery Runs also need endpoints and buttons for `DeliveryBatch.dispatch` and `DeliveryBatch.cancel_run`.
 - **Create a Sales Return for undelivered quantities** (ERPNext sales process; never modify the original Delivery Note). Partially Delivered jobs record the undelivered quantities, but stock and invoicing still reflect the full Delivery Note.
 - **Riders can read Pending Dispatch Delivery Jobs** through the Employee user-permission quirk: jobs with no driver aren't restricted. Fix in roles/permissions (Feature M).
 - **Remove the legacy Delivery Note OTP custom fields** (`custom_otp_code`, `custom_user_otp`, `custom_otp_verified`): hidden, read-only and cleared since Feature J part 1. Drop them and the `create_delivery_note_otp_fields` patch together.
@@ -17,7 +16,8 @@ Known issues we've chosen not to fix yet.
 - **Keep a job's payment in sync with later Sales Invoices / Payment Entries:** payment status and the amount to collect are set when the job is created.
 - **Acknowledge "Delivery Note cancelled" flags:** `dn_cancelled` stays set; add a dispatcher action to resolve it so the dashboard count can go back to 0.
 - **Google Maps API key is hard-coded** in `ledgerctrl/hooks.py` `app_include_js` (key begins `AIzaSy`). Restrict or rotate it and load it from site config.
-- **`DeliveryBatch.dispatch` doesn't check rider availability** (an On Break rider can get run jobs). Fix in Feature I (Delivery Run screens).
+- **Vehicle volume (m³) for Delivery Runs:** only weight is checked against the vehicle's capacity (Feature I). Add a volume capacity and item volumes if bulky goods need it.
+- **Route optimisation for Delivery Runs** (post-MVP): stop order is set by hand; the run's distance is the jobs' estimates or a straight line.
 
 ## Frozen-area leaks on kept pages (later feature: remove frozen widgets)
 
