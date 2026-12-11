@@ -95,12 +95,12 @@ export default function CommandCenter() {
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-9">
           <KpiCard label="Deliveries today" value={m.deliveries_today ?? '—'} hint="scheduled for today" />
           <KpiCard
-            label="Pending dispatch" value={m.pending_dispatch ?? '—'} hint="needs a rider"
-            tone={m.pending_dispatch > 0 ? 'warning' : undefined} onClick={() => navigate('/dispatch')}
+            label="Pending dispatch" value={m.pending_dispatch ?? '—'} hint="needs a rider (incl. draft runs)"
+            tone={m.pending_dispatch > 0 ? 'warning' : undefined} onClick={() => navigate('/deliveries?tab=pending')}
           />
           <KpiCard label="Active runs" value={m.active_runs ?? '—'} hint="assigned or in progress" />
-          <KpiCard label="Delivered today" value={m.delivered_today ?? '—'} />
-          <KpiCard label="Failed today" value={m.failed_today ?? '—'} hint="failed attempts" />
+          <KpiCard label="Delivered today" value={m.delivered_today ?? '—'} hint="newest first in Delivered" onClick={() => navigate('/deliveries?tab=delivered')} />
+          <KpiCard label="Failed today" value={m.failed_today ?? '—'} hint="failed attempts (re-dispatched jobs leave the Failed tab)" onClick={() => navigate('/deliveries?tab=failed')} />
           <KpiCard label="Available riders" value={m.available_riders ?? '—'} hint="free now" />
           <KpiCard label="Available vehicles" value={m.available_vehicles ?? '—'} hint="not in use or maintenance" />
           <KpiCard label="Success rate" value={pct(m.success_rate_today)} hint={`7 days: ${pct(m.success_rate_7d)}`} />

@@ -27,7 +27,7 @@ These pages are still in the Command Center menu (see `SCOPE.md`) but show widge
   - The whole fleet tab: fuel trends, fuel consumption and expenses, maintenance, cost/km, cost/delivery (`:201-214`).
 - **Live Map:** draws active Delivery Zones (`pages/LiveMapPage.jsx:35-36`, `:55`).
 - **Dispatch Board:** zone filter and zone label on job cards (`pages/Dispatch.jsx:18`, `:32-33`, `:62`, `:99`).
-- **Delivery Jobs list:** Zone filter, SLA column, Total column (`pages/pageConfigs.jsx:18`, `:28`, `:30`).
+- **Delivery Jobs list:** Zone filter, Total column (`pages/pageConfigs.jsx:68`, `:90`).
 - **Delivery Exceptions list:** Zone column (`pages/pageConfigs.jsx:103`).
 - **Delivery snapshot:** SLA badge and Zone (`components/snapshots/DeliverySnapshot.jsx:58`, `:64`); Stops section, built from the frozen Delivery Job Stop (`:210-220`).
 - **Rider snapshot:** Earnings tab and its data load (`components/snapshots/RiderSnapshot.jsx:64`, `:132`, `:144`); "no zone" text in the job list (`:212`).

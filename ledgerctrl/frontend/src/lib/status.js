@@ -5,8 +5,16 @@ export const JOB_STATUSES = [
   'Pending Dispatch', 'Assigned', 'Accepted', 'Out for Delivery', 'Arrived',
   'Delivered', 'Partially Delivered', 'Failed', 'Returned', 'Cancelled',
 ]
+// These lists mirror ledgerctrl/ledgerctrl/lifecycle.py; a test
+// (test_command_center_lists) fails if they drift apart.
+export const PENDING_DISPATCH = 'Pending Dispatch'
+export const CANCELLED = 'Cancelled'
+// A rider holds the job (lifecycle.ACTIVE_STATUSES).
+export const ACTIVE_JOB_STATUSES = ['Assigned', 'Accepted', 'Out for Delivery', 'Arrived']
 export const TERMINAL_JOB_STATUSES = ['Delivered', 'Partially Delivered', 'Returned', 'Cancelled']
 export const DELIVERED_JOB_STATUSES = ['Delivered', 'Partially Delivered']
+// lifecycle.FAILED and lifecycle.RETURNED
+export const FAILED_RETURNED_STATUSES = ['Failed', 'Returned']
 // Delivery Run (DocType: Delivery Batch)
 export const RUN_STATUSES = ['Draft', 'Assigned', 'In Progress', 'Completed', 'Cancelled']
 

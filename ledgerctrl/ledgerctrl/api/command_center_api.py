@@ -1933,8 +1933,15 @@ def list_doctype(doctype, filters=None, fields=None, or_filters=None,
 @frappe.whitelist()
 @jwt_required
 @role_required(*MANAGER_ROLES)
-def get_filter_options(doctype, field):
-    """Distinct values for a Link/Data field — used by filter dropdowns."""
+def get_filter_options(doctype, field, value_field="name"):
+    """Values for a filter dropdown.
+
+    options: the distinct values of `field` (kept for older callers).
+    pairs: [{value, label}], where value is `value_field` (default: the
+    record's name, which is what Link fields store) and label is `field`.
+    A dropdown shows the label and filters by the value; list columns use
+    the same pairs to show names instead of IDs.
+    """
     _manager_guard()
     if doctype not in LISTABLE_DOCTYPES:
         frappe.throw(_("Doctype not allowed"), frappe.PermissionError)
@@ -1943,7 +1950,11 @@ def get_filter_options(doctype, field):
     if not df or df.fieldtype not in ("Link", "Select", "Data"):
         frappe.throw(_("Field not filterable"))
     if df.fieldtype == "Select":
-        return {"success_key": 1, "options": [o for o in (df.options or "").split("\n") if o]}
-    values = frappe.get_all(doctype, filters={field: ["is", "set"]},
-                            pluck=field, distinct=True, limit_page_length=200)
-    return {"success_key": 1, "options": sorted(set(values))}
+        opts = [o for o in (df.options or "").split("\n") if o]
+        return {"success_key": 1, "options": opts, "pairs": [{"value": o, "label": o} for o in opts]}
+    if value_field != "name" and not meta.get_field(value_field):
+        frappe.throw(_("Field not filterable"))
+    rows = frappe.get_all(doctype, filters={field: ["is", "set"]}, fields=[f"{value_field} as value", f"{field} as label"],
+                          order_by=f"{field} asc", limit_page_length=500)
+    pairs = [{"value": r.value, "label": r.label} for r in rows]
+    return {"success_key": 1, "options": sorted({r.label for r in rows}), "pairs": pairs}
