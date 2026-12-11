@@ -647,7 +647,11 @@ def get_dashboard_metrics(company=None):
     available_riders = sum(
         1 for r in riders if _board_state(avail_map.get(r.name), jobs_map.get(r.name, []))["board_group"] == "available")
 
-    vehicles = set(frappe.get_all("Vehicle", filters={"company": company} if company else {}, pluck="name"))
+    vfilters = {"company": company} if company else {}
+    if frappe.get_meta("Vehicle").has_field("custom_vehicle_status"):
+        # Assigned (on a run), Maintenance and Inactive vehicles aren't available.
+        vfilters["custom_vehicle_status"] = ["not in", [runs.VEHICLE_ASSIGNED, *runs.VEHICLE_BLOCKED]]
+    vehicles = set(frappe.get_all("Vehicle", filters=vfilters, pluck="name"))
     in_use = set(frappe.get_all("Delivery Job", filters=dict(jf, status=["in", lc.ACTIVE_STATUSES + [lc.FAILED]],
                                                             vehicle=["is", "set"]), pluck="vehicle"))
     in_maintenance = set(frappe.get_all("Vehicle Maintenance Record", filters={"status": ["in", ["Open", "In Progress"]]},
@@ -677,7 +681,8 @@ def get_dashboard_metrics(company=None):
                 "week": delivered_since(week_start),
                 "month": delivered_since(month_start),
             },
-            "dn_cancelled": jobs(dn_cancelled=1),
+            # Unacknowledged only (acknowledge_dn_cancelled clears it from the count).
+            "dn_cancelled": jobs(dn_cancelled=1, dn_cancel_acknowledged_at=["is", "not set"]),
         },
     }
 
@@ -810,6 +815,7 @@ def get_dispatch_board_data():
             "scheduled_delivery_end", "delivery_batch", "delivery_zone",
             "estimated_distance", "grand_total", "company", "branch",
             "number_of_attempts", "delivery_type", "delivery_note", "address_display",
+            "customer_address",
         ],
         order_by="priority desc, scheduled_date asc, creation asc",
         limit_page_length=500,
@@ -817,6 +823,7 @@ def get_dispatch_board_data():
     riders = _rider_rows()
 
     for j in unassigned:
+        j["no_address"] = runs.no_address(j)
         j["scheduled_date"] = str(j.scheduled_date) if j.scheduled_date else None
         j["scheduled_time"] = str(j.scheduled_time) if j.scheduled_time else None
         j["scheduled_delivery_end"] = str(j.scheduled_delivery_end) if j.scheduled_delivery_end else None
@@ -1327,7 +1334,8 @@ def get_delivery_snapshot(delivery_job):
          "actual_delivery_cost", "delivery_revenue", "cod_expected", "cod_collected",
          "sla_status", "proof_of_delivery", "grand_total", "payment_status",
          "return_status", "items_returned_at", "items_returned_by",
-         "dn_cancelled", "dn_cancelled_at", "address_display", "cod_expected", "created_via",
+         "dn_cancelled", "dn_cancelled_at", "dn_cancel_acknowledged_by", "dn_cancel_acknowledged_at",
+         "address_display", "cod_expected", "created_via",
          "delivery_notes", "special_instructions", "created_via", "creation",
          "modified"],
         as_dict=True,
@@ -1676,7 +1684,14 @@ def cancel_delivery(delivery_job, reason):
 @jwt_required
 @role_required(*MANAGER_ROLES)
 def redispatch_delivery(delivery_job, reason=None):
-    """Failed -> Pending Dispatch, for another attempt."""
+    """Failed -> Pending Dispatch, for another attempt. Only Failed jobs:
+    taking back an Assigned or Accepted job is unassign_delivery."""
+    _manager_guard()
+    lc.require_staff_actor_role()
+    status = frappe.db.get_value("Delivery Job", delivery_job, "status")
+    if status and status != lc.FAILED:
+        frappe.throw(_("Only {0} deliveries can be re-dispatched (this one is {1})").format(lc.FAILED, status),
+                     lc.InvalidTransitionError)
     return _staff_transition(delivery_job, lc.PENDING_DISPATCH, reason=reason or "Re-attempt")
 
 
@@ -1686,6 +1701,41 @@ def redispatch_delivery(delivery_job, reason=None):
 def mark_returned(delivery_job, notes=None):
     """Failed -> Returned: the goods are back at the store."""
     return _staff_transition(delivery_job, lc.RETURNED, notes=notes)
+
+
+@frappe.whitelist()
+@jwt_required
+@role_required(*MANAGER_ROLES)
+def acknowledge_dn_cancelled(delivery_job, notes=None):
+    """A dispatcher has seen that the job's Delivery Note was cancelled while
+    the delivery was under way (and decided what to do). Records who and
+    when; dn_cancelled stays set as history, but the job leaves the
+    dashboard count and the Exceptions tab. Dispatchers, supervisors and
+    managers only."""
+    _manager_guard()
+    actor = lc.require_staff_actor_role()
+    job = frappe.db.get_value("Delivery Job", delivery_job,
+                              ["name", "status", "dn_cancelled", "dn_cancel_acknowledged_at", "delivery_note"],
+                              as_dict=True)
+    if not job:
+        frappe.throw(_("Delivery Job {0} not found").format(delivery_job), frappe.DoesNotExistError)
+    if not job.dn_cancelled:
+        frappe.throw(_("{0}'s Delivery Note wasn't cancelled").format(delivery_job), lc.InvalidTransitionError)
+    if job.dn_cancel_acknowledged_at:
+        frappe.throw(_("Already acknowledged"), lc.InvalidTransitionError)
+    now = now_datetime()
+    user = frappe.session.user
+    frappe.db.set_value("Delivery Job", delivery_job,
+                        {"dn_cancel_acknowledged_by": user, "dn_cancel_acknowledged_at": now})
+    frappe.get_doc({
+        "doctype": "Delivery Event", "delivery_job": delivery_job, "event_type": "Exception",
+        "timestamp": now, "created_by": user, "created_via": "Manual", "actor_role": actor,
+        "action": "dn_cancel_acknowledged", "old_status": job.status, "new_status": job.status,
+        "notes": f"Delivery Note {job.delivery_note} cancellation acknowledged" + (f": {notes}" if notes else ""),
+    }).insert(ignore_permissions=True)
+    frappe.db.commit()
+    return {"success_key": 1, "ok": True, "delivery_job": delivery_job,
+            "acknowledged_by": user, "acknowledged_at": str(now)}
 
 
 # ---------------------------------------------------------------------------

@@ -12,6 +12,7 @@ import {
 import { jobStatusColor, slaColor, priorityColor } from '../../lib/status'
 import { sortRiderOptions, riderOptionLabel } from '../../lib/riders'
 import { Package, MapPin, User, Truck, Route as RouteIcon, Camera, FileCheck } from 'lucide-react'
+import { Link } from 'react-router-dom'
 
 export default function DeliverySnapshot({ open, jobName, onClose }) {
   const { hasRole } = useAuth()
@@ -22,12 +23,17 @@ export default function DeliverySnapshot({ open, jobName, onClose }) {
   const [showRoute, setShowRoute] = useState(false)
   const [reassignOpen, setReassignOpen] = useState(false)
   const [overrideOpen, setOverrideOpen] = useState(false)
+  const [action, setAction] = useState(null) // key of JOB_ACTIONS
+  const [ackBusy, setAckBusy] = useState(false)
+  const [ackMsg, setAckMsg] = useState(null)
   const [reloadKey, setReloadKey] = useState(0)
 
   // Reassign only before the rider leaves with the goods.
   const canReassign = ['Assigned', 'Accepted'].includes(snap?.job?.status)
   // Server also checks: dispatcher, supervisor or manager roles only.
   const canOverride = hasRole('Delivery Manager', 'Delivery Dispatcher', 'Delivery Supervisor', 'System Manager')
+  // Dispatcher actions the job's status allows (the server checks the same).
+  const actions = canOverride ? Object.keys(JOB_ACTIONS).filter(k => JOB_ACTIONS[k].from.includes(snap?.job?.status)) : []
 
   useEffect(() => {
     if (!open || !jobName) return
@@ -89,7 +95,7 @@ export default function DeliverySnapshot({ open, jobName, onClose }) {
                   Zone: {snap.zone_name || j.delivery_zone || '—'}
                 </div>
               </div>
-              <div className="flex gap-1.5">
+              <div className="flex flex-wrap justify-end gap-1.5">
                 <button onClick={loadRoute} className="flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
                   <RouteIcon size={12} /> {showRoute ? 'Hide route' : 'View route'}
                 </button>
@@ -101,6 +107,9 @@ export default function DeliverySnapshot({ open, jobName, onClose }) {
                 {canOverride && canReassign && (
                   <button onClick={() => setReassignOpen(true)} className="rounded-md bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-slate-700">Reassign</button>
                 )}
+                {actions.map(k => (
+                  <button key={k} onClick={() => setAction(k)} className={JOB_ACTIONS[k].button}>{JOB_ACTIONS[k].label}</button>
+                ))}
               </div>
             </div>
 
@@ -119,8 +128,24 @@ export default function DeliverySnapshot({ open, jobName, onClose }) {
             </div>
             <DeliveryCodeLine code={snap.delivery_code} status={j.status} />
             {j.dn_cancelled ? (
-              <div className="mt-2 rounded-md border border-rose-200 bg-rose-50 px-3 py-1.5 text-[11px] text-rose-700">
-                Delivery Note {j.delivery_note} was cancelled {fmtDateTime(j.dn_cancelled_at)} while this delivery was already under way. Decide whether to complete it or bring the goods back.
+              <div className={`mt-2 flex items-center justify-between gap-2 rounded-md border px-3 py-1.5 text-[11px] ${j.dn_cancel_acknowledged_at ? 'border-slate-200 bg-slate-50 text-slate-600' : 'border-rose-200 bg-rose-50 text-rose-700'}`}>
+                <span>
+                  Delivery Note {j.delivery_note} was cancelled {fmtDateTime(j.dn_cancelled_at)} while this delivery was already under way.
+                  {j.dn_cancel_acknowledged_at
+                    ? ` Acknowledged by ${j.dn_cancel_acknowledged_by} ${fmtDateTime(j.dn_cancel_acknowledged_at)}.`
+                    : ' Decide whether to complete it or bring the goods back.'}
+                  {ackMsg && <span className="ml-1 font-medium">{ackMsg}</span>}
+                </span>
+                {!j.dn_cancel_acknowledged_at && canOverride && (
+                  <button disabled={ackBusy}
+                    onClick={async () => {
+                      setAckBusy(true); setAckMsg(null)
+                      try { await services.acknowledgeDnCancelled(jobName); setReloadKey(k => k + 1) } catch (e) { setAckMsg(e.message) } finally { setAckBusy(false) }
+                    }}
+                    className="shrink-0 rounded-md bg-rose-600 px-2.5 py-1 text-[11px] font-medium text-white disabled:opacity-50">
+                    {ackBusy ? 'Saving…' : 'Acknowledge'}
+                  </button>
+                )}
               </div>
             ) : null}
           </div>
@@ -136,7 +161,7 @@ export default function DeliverySnapshot({ open, jobName, onClose }) {
                   <div className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-lg border border-slate-200 p-4">
                     <Field label="Customer"><span className="flex items-center gap-1"><User size={11} className="text-slate-400" />{j.customer_name || j.customer}</span></Field>
                     <Field label="Type">{j.delivery_type || '—'}</Field>
-                    <Field label="Batch">{j.delivery_batch ? <span className="font-mono text-xs">{j.delivery_batch}</span> : '—'}</Field>
+                    <Field label="Run">{j.delivery_batch ? <Link to={`/batches/${encodeURIComponent(j.delivery_batch)}`} onClick={onClose} className="font-mono text-xs text-sky-700 hover:underline">{j.delivery_batch}</Link> : '—'}</Field>
                     <Field label="Attempts">{j.number_of_attempts ?? 0}</Field>
                     <Field label="Distance">{j.actual_distance != null ? `${fmtNum(j.actual_distance, 1)} km` : j.estimated_distance != null ? `est. ${fmtNum(j.estimated_distance, 1)} km` : '—'}</Field>
                     <Field label="Duration">{j.actual_duration != null ? fmtDuration(j.actual_duration) : '—'}</Field>
@@ -331,6 +356,10 @@ export default function DeliverySnapshot({ open, jobName, onClose }) {
         <ReassignDialog job={snap?.job} onClose={() => setReassignOpen(false)}
           onDone={() => { setReassignOpen(false); setReloadKey(k => k + 1) }} />
       )}
+      {action && (
+        <JobActionDialog kind={action} job={j} onClose={() => setAction(null)}
+          onDone={() => { setAction(null); setReloadKey(k => k + 1) }} />
+      )}
       {overrideOpen && (
         <OverrideDialog jobName={jobName} onClose={() => setOverrideOpen(false)}
           onDone={() => { setOverrideOpen(false); setReloadKey(k => k + 1) }} />
@@ -367,6 +396,64 @@ function RouteMap({ route }) {
         Actual GPS trail · {route.points?.length || 0} points{route.rider_position ? ' · rider live position available' : ''}
       </div>
     </div>
+  )
+}
+
+// Dispatcher lifecycle actions (command_center_api). `from`: statuses the
+// lifecycle allows them from (lifecycle.TRANSITIONS).
+const JOB_ACTIONS = {
+  unassign: {
+    label: 'Unassign', from: ['Assigned', 'Accepted'], required: false,
+    hint: 'The delivery goes back to Pending Dispatch and the rider is released. If it is on a run, it leaves the run.',
+    call: (job, reason) => services.unassignDelivery(job, reason),
+    button: 'rounded-md border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50',
+  },
+  cancel: {
+    label: 'Cancel delivery', from: ['Pending Dispatch', 'Assigned', 'Accepted'], required: true,
+    hint: "The delivery won't be made. Possible only before the rider leaves with the goods.",
+    call: (job, reason) => services.cancelDelivery(job, reason),
+    button: 'rounded-md border border-rose-200 px-2.5 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-50',
+  },
+  redispatch: {
+    label: 'Re-dispatch', from: ['Failed'], required: false,
+    hint: 'Back to Pending Dispatch for another attempt; assign it again from the Dispatch Board. If it is on a run, it leaves the run.',
+    call: (job, reason) => services.redispatchDelivery(job, reason),
+    button: 'rounded-md border border-sky-200 px-2.5 py-1.5 text-xs font-medium text-sky-700 hover:bg-sky-50',
+  },
+  returned: {
+    label: 'Mark returned', from: ['Failed'], required: false,
+    hint: 'The goods are back at the store. This ends the delivery (Returned).',
+    call: (job, notes) => services.markReturned(job, notes),
+    button: 'rounded-md border border-amber-200 px-2.5 py-1.5 text-xs font-medium text-amber-800 hover:bg-amber-50',
+  },
+}
+
+function JobActionDialog({ kind, job, onClose, onDone }) {
+  const a = JOB_ACTIONS[kind]
+  const [reason, setReason] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState(null)
+  const submit = async () => {
+    setBusy(true); setMsg(null)
+    try { await a.call(job.name, reason.trim() || undefined); onDone() } catch (e) { setMsg(e.message) } finally { setBusy(false) }
+  }
+  return (
+    <Modal open onClose={onClose} title={`${a.label}: ${job.name}`} width="max-w-md">
+      <div className="space-y-3 p-5">
+        <p className="text-xs text-slate-600">{a.hint}</p>
+        <textarea value={reason} onChange={e => setReason(e.target.value)} rows={3}
+          placeholder={kind === 'returned' ? 'Notes (optional)' : a.required ? 'Reason (required)' : 'Reason (optional)'}
+          className="w-full rounded-md border border-slate-200 px-2 py-1.5 text-sm" />
+        {msg && <div className="rounded-md bg-rose-50 px-3 py-2 text-xs text-rose-700">{msg}</div>}
+        <div className="flex justify-end gap-2">
+          <button onClick={onClose} className="rounded-md border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600">Back</button>
+          <button onClick={submit} disabled={busy || (a.required && !reason.trim())}
+            className="rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-40">
+            {busy ? 'Saving…' : a.label}
+          </button>
+        </div>
+      </div>
+    </Modal>
   )
 }
 

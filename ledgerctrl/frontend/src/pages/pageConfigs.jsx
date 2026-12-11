@@ -3,6 +3,41 @@
 
 import { slaColor, JOB_STATUSES, RUN_STATUSES, DELIVERED_JOB_STATUSES, JOB_STATUS_COLORS, RUN_STATUS_COLORS } from '../lib/status'
 import { Badge } from '../components/ui'
+import { useState } from 'react'
+import { services } from '../lib/services'
+import { useFilters } from '../context/FiltersContext'
+import { useAuth } from '../context/AuthContext'
+import { fmtDateTime } from '../lib/format'
+
+// "Acknowledge" on a job whose Delivery Note was cancelled mid-delivery
+// (Exceptions tab). Dispatchers, supervisors and managers only.
+function DnCancelCell({ r }) {
+  const { refresh } = useFilters()
+  const { hasRole } = useAuth()
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState(null)
+  if (!r.dn_cancelled) return '—'
+  if (r.dn_cancel_acknowledged_at) {
+    return <span className="text-[11px] text-slate-500">Acknowledged by {r.dn_cancel_acknowledged_by} · {fmtDateTime(r.dn_cancel_acknowledged_at)}</span>
+  }
+  if (!hasRole('Delivery Dispatcher', 'Delivery Supervisor', 'Delivery Manager')) {
+    return <span className="text-[11px] text-rose-600">Not acknowledged</span>
+  }
+  return (
+    <span className="flex items-center gap-1.5">
+      <button disabled={busy}
+        onClick={async e => {
+          e.stopPropagation()
+          setBusy(true); setErr(null)
+          try { await services.acknowledgeDnCancelled(r.name); refresh() } catch (x) { setErr(x.message) } finally { setBusy(false) }
+        }}
+        className="rounded bg-rose-600 px-2 py-0.5 text-[11px] font-medium text-white disabled:opacity-50">
+        {busy ? '…' : 'Acknowledge'}
+      </button>
+      {err && <span className="text-[10px] text-rose-600">{err}</span>}
+    </span>
+  )
+}
 
 const dt = (v) => v || '—'
 
@@ -99,11 +134,13 @@ export const PAGE_CONFIGS = {
   exceptions: {
     title: 'Delivery Exceptions',
     doctype: 'Delivery Job',
-    fields: 'name,customer_name,status,priority,rider_profile,vehicle,scheduled_date,delay_minutes,number_of_attempts,delivery_zone,sla_status,delivery_note,dn_cancelled_at',
+    fields: 'name,customer_name,status,priority,rider_profile,vehicle,scheduled_date,delay_minutes,number_of_attempts,delivery_zone,sla_status,delivery_note,dn_cancelled,dn_cancelled_at,dn_cancel_acknowledged_by,dn_cancel_acknowledged_at',
     // Tabs (?tab=…): each sets the fixed filters.
     tabs: [
       { key: 'failed', label: 'Failed', filters: { status: 'Failed' } },
-      { key: 'dn_cancelled', label: 'Delivery Note cancelled', filters: { dn_cancelled: 1 } },
+      // Unacknowledged only; acknowledged ones keep their history in the next tab.
+      { key: 'dn_cancelled', label: 'Delivery Note cancelled', filters: { dn_cancelled: 1, dn_cancel_acknowledged_at: ['is', 'not set'] } },
+      { key: 'dn_cancelled_ack', label: 'DN cancelled – acknowledged', filters: { dn_cancelled: 1, dn_cancel_acknowledged_at: ['is', 'set'] } },
     ],
     orderBy: 'modified desc',
     columns: [
@@ -112,6 +149,7 @@ export const PAGE_CONFIGS = {
       { key: 'status', label: 'Status', render: r => <StatusBadge v={r.status} kind="job" /> },
       { key: 'delivery_note', label: 'Delivery Note', render: r => r.delivery_note
         ? <span className="font-mono text-[11px]">{r.delivery_note}</span> : '—' },
+      { key: 'dn_cancel_acknowledged_at', label: 'DN cancelled', render: r => <DnCancelCell r={r} /> },
       { key: 'priority', label: 'Priority' },
       { key: 'rider_profile', label: 'Rider' },
       { key: 'number_of_attempts', label: 'Attempts', className: 'text-right' },

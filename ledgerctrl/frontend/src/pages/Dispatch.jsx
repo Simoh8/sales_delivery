@@ -11,7 +11,7 @@ import { withValidLatLng } from '../lib/geo'
 import { sortRiderOptions, riderOptionLabel } from '../lib/riders'
 import { Bike, Package, CheckCircle2, RefreshCw, AlertTriangle, Layers } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
-import { useConfirmedAction } from '../components/runs'
+import { useConfirmedAction, NoAddressBadge } from '../components/runs'
 
 // Availability is what the rider or a dispatcher set (Busy comes from the
 // lifecycle). How long ago the rider was last seen is shown separately and
@@ -175,7 +175,7 @@ export default function Dispatch() {
                       {j.priority !== 'Normal' && <span className={`text-[10px] font-bold ${priorityColor(j.priority)}`}>{j.priority}</span>}
                     </div>
                   </div>
-                  <div className="mt-1 text-xs text-slate-600">{j.customer_name}</div>
+                  <div className="mt-1 flex items-center gap-1.5 text-xs text-slate-600">{j.customer_name}{j.no_address && <NoAddressBadge />}</div>
                   {j.delivery_note && <div className="text-[10px] text-slate-400">DN <span className="font-mono">{j.delivery_note}</span></div>}
                   <div className="mt-0.5 text-[11px] text-slate-400">
                     {fmtDate(j.scheduled_date)} {fmtTime(j.scheduled_time)}

@@ -15,6 +15,8 @@
   "delivery_note",
   "dn_cancelled",
   "dn_cancelled_at",
+  "dn_cancel_acknowledged_by",
+  "dn_cancel_acknowledged_at",
   "delivery_trip",
   "column_break_basic",
   "driver",
@@ -564,6 +566,21 @@
    "fieldtype": "Datetime",
    "label": "Delivery Note Cancelled At",
    "read_only": 1
+  },
+  {
+   "fieldname": "dn_cancel_acknowledged_by",
+   "fieldtype": "Link",
+   "options": "User",
+   "label": "DN Cancellation Acknowledged By",
+   "read_only": 1,
+   "depends_on": "dn_cancelled"
+  },
+  {
+   "fieldname": "dn_cancel_acknowledged_at",
+   "fieldtype": "Datetime",
+   "label": "DN Cancellation Acknowledged At",
+   "read_only": 1,
+   "depends_on": "dn_cancelled"
   }
  ],
  "index_web_pages_for_search": 1,
@@ -597,7 +614,7 @@
    "link_fieldname": "delivery_job"
   }
  ],
- "modified": "2026-12-11 11:12:17.249164",
+ "modified": "2026-12-11 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Ledgerctrl",
  "name": "Delivery Job",

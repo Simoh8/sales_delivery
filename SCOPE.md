@@ -151,6 +151,8 @@ A dispatcher groups Pending Dispatch deliveries into one run for one rider and o
 - **Single assignments** also refuse a vehicle in Maintenance or Inactive, but they never change a vehicle's status.
 - **Vehicle fields:** Vehicle `custom_capacity_kg` and `custom_vehicle_status` (Available / Assigned / Maintenance / Inactive). Assigned is set and cleared by runs; Maintenance and Inactive are set by hand.
 - **Desk edits:** a dispatched run's status, stops, rider and vehicle change only through these actions. Delivery Riders can read runs but not edit them.
+- **Dispatcher actions on one delivery** (delivery snapshot): Cancel delivery (reason; Pending Dispatch, Assigned or Accepted), Unassign (Assigned or Accepted), Reassign, Re-dispatch (Failed → Pending Dispatch), Mark returned (Failed → Returned). They show only when the job's status allows them and the user is a Delivery Dispatcher, Supervisor or Manager; the server checks the same through the lifecycle.
+- **No address:** a job with neither an Address nor address text gets a red "No address" badge on the Dispatch Board, in the run editor and on run stops. It's allowed, but dispatching a run with such stops (or adding one to a dispatched run) asks for confirmation.
 - **Rider app:** `rider_api.get_my_runs`; `get_my_deliveries` returns `stop_sequence` and lists run stops in order. Draft runs are never shown to riders.
 - **Delivery Trip** (ERPNext) stays frozen: runs never create or link one.
 
@@ -212,6 +214,7 @@ The patch `ledgerctrl.patches.retail_lifecycle_statuses` converts existing data:
 - **Cancelling the Delivery Note:**
   - A job that is Pending Dispatch, Assigned or Accepted is cancelled as the System actor (`lc.as_system()`). The reason is "Delivery Note cancelled"; the rider stays on the job for history, and the Assignment History records Unassigned.
   - A later job is left alone, flagged `dn_cancelled`, and gets an Exception event. Dispatchers see it on the Exceptions page ("Delivery Note cancelled" tab), the delivery snapshot and the dashboard.
+  - A dispatcher **acknowledges** the flag once they've dealt with it (`command_center_api.acknowledge_dn_cancelled`: the snapshot banner or the Exceptions tab). This records `dn_cancel_acknowledged_by` / `_at` and an Exception event. `dn_cancelled` stays set as history, but the job leaves the dashboard count and the tab, and moves to the "DN cancelled – acknowledged" tab (Feature I).
 - **Delivery fee (optional, flat; ERPNext invoices it):**
   - Delivery Settings > **Delivery charge item** (a non-stock service item) and **Default delivery fee**.
   - On the Delivery Note, **Charge delivery fee** + **Delivery fee** keep one item row for that item, before submit only.

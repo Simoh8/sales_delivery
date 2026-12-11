@@ -36,6 +36,10 @@ export const services = {
   mapDefaults: () => callApi(M.mapDefaults),
   dashboardMetrics: (company) => callApi(M.dashboardMetrics, { company: company || undefined }),
   allowWithoutCode: (delivery_job, reason) => callApi(M.allowWithoutCode, { delivery_job, reason }),
+  cancelDelivery: (delivery_job, reason) => callApi(M.cancelDelivery, { delivery_job, reason }),
+  redispatchDelivery: (delivery_job, reason) => callApi(M.redispatchDelivery, { delivery_job, reason }),
+  markReturned: (delivery_job, notes) => callApi(M.markReturned, { delivery_job, notes }),
+  acknowledgeDnCancelled: (delivery_job, notes) => callApi(M.acknowledgeDnCancelled, { delivery_job, notes }),
 
   // delivery runs
   getRun: (run) => callApi(M.getRun, { run }),
