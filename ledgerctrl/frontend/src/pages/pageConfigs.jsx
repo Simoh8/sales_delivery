@@ -415,18 +415,6 @@ export const PAGE_CONFIGS = {
       { key: 'active', label: 'Active', render: r => r.active ? <Badge className="border-emerald-200 bg-emerald-50 text-emerald-700">Active</Badge> : <Badge className="border-slate-200 bg-slate-50 text-slate-500">Inactive</Badge> },
     ],
   },
-  settings: {
-    title: 'Delivery Settings',
-    doctype: 'Delivery Settings',
-    fields: 'require_otp,require_signature,require_photograph,require_recipient_confirmation,allow_multiple_active_deliveries,allow_overlapping_shifts,allow_multiple_active_vehicle_assignments,maintenance_reminder_days,document_expiry_alert_days,sla_breach_alert_hours',
-    view: 'settings',
-  },
-  configuration: {
-    title: 'Delivery Configuration',
-    doctype: 'Delivery Settings',
-    fields: 'require_otp,require_signature,require_photograph,require_recipient_confirmation,allow_multiple_active_deliveries,allow_overlapping_shifts,allow_multiple_active_vehicle_assignments,maintenance_reminder_days,document_expiry_alert_days,sla_breach_alert_hours',
-    view: 'settings',
-  },
 }
 
 function fmtD(v) { return v ? String(v).slice(0, 10) : '—' }

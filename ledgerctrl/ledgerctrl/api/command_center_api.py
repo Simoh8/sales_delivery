@@ -688,6 +688,151 @@ def get_dashboard_metrics(company=None):
 
 
 # ---------------------------------------------------------------------------
+# Delivery Settings (Command Center Settings page)
+# ---------------------------------------------------------------------------
+
+SETTINGS_EDITOR_ROLES = ("Delivery Manager", "System Manager")
+# The MVP settings the Command Center shows and edits: field -> kind.
+# Frozen or unused ones (maintenance, document expiry and SLA alerts,
+# recipient confirmation, shift / vehicle-assignment overlap) are desk-only.
+DELIVERY_SETTINGS_FIELDS = {
+    "auto_create_delivery_jobs": "check",
+    "deliver_to_customer_by_default": "check",
+    "allow_multiple_active_deliveries": "check",
+    "require_otp": "check",
+    "require_photograph": "check",
+    "require_signature": "check",
+    "delivery_charge_item": "item",
+    "default_delivery_fee": "amount",
+    "store_latitude": "latitude",
+    "store_longitude": "longitude",
+}
+_TRUE, _FALSE = {"1", "true", "yes", "on"}, {"0", "false", "no", "off", ""}
+
+
+def _settings_payload():
+    doc = frappe.get_doc("Delivery Settings")
+    values = {f: doc.get(f) for f in DELIVERY_SETTINGS_FIELDS}
+    for f, kind in DELIVERY_SETTINGS_FIELDS.items():
+        if kind == "check":
+            values[f] = 1 if values[f] else 0
+    values["default_delivery_fee"] = float(values["default_delivery_fee"] or 0)
+    if not _valid_latlng(doc.store_latitude, doc.store_longitude):
+        values["store_latitude"] = values["store_longitude"] = None  # 0, 0 = not set
+    values["delivery_charge_item"] = values["delivery_charge_item"] or None
+    roles = set(frappe.get_roles())
+    return {
+        "success_key": 1,
+        "values": values,
+        "charge_item_name": frappe.db.get_value("Item", doc.delivery_charge_item, "item_name")
+        if doc.delivery_charge_item else None,
+        "charge_item_options": frappe.get_all(
+            "Item", filters={"is_stock_item": 0, "disabled": 0}, fields=["name", "item_name"],
+            order_by="item_name asc", limit_page_length=500),
+        "modified": str(doc.modified) if doc.modified else None,
+        "modified_by": doc.modified_by,
+        "modified_by_name": frappe.utils.get_fullname(doc.modified_by) if doc.modified_by else None,
+        "can_edit": bool(roles & set(SETTINGS_EDITOR_ROLES)),
+    }
+
+
+@frappe.whitelist()
+@jwt_required
+@role_required(*MANAGER_ROLES)
+def get_delivery_settings():
+    """The MVP Delivery Settings, who changed them last, and whether the
+    caller may edit them (Delivery Manager / System Manager)."""
+    _manager_guard()
+    return _settings_payload()
+
+
+def _clean_settings(values, current):
+    """Allow-listed, type-checked values; raises with every problem found."""
+    unknown = sorted(k for k in values if k not in DELIVERY_SETTINGS_FIELDS)
+    if unknown:
+        frappe.throw(_("These settings can't be changed here: {0}. Nothing was saved.").format(", ".join(unknown)))
+    clean, errors = {}, []
+    for field, value in values.items():
+        kind = DELIVERY_SETTINGS_FIELDS[field]
+        if kind == "check":
+            text = str(value).strip().lower() if value is not None else ""
+            if isinstance(value, bool) or value in (0, 1) or text in _TRUE | _FALSE:
+                clean[field] = 1 if (value is True or value == 1 or text in _TRUE) else 0
+            else:
+                errors.append(_("{0} must be on or off").format(field))
+        elif kind == "amount":
+            try:
+                amount = float(value or 0)
+            except (TypeError, ValueError):
+                errors.append(_("The default delivery fee must be a number"))
+                continue
+            if amount < 0:
+                errors.append(_("The default delivery fee can't be negative"))
+            clean[field] = amount
+        elif kind == "item":
+            clean[field] = (str(value).strip() or None) if value is not None else None
+
+    if "store_latitude" in values or "store_longitude" in values:
+        def coord(field):
+            value = values.get(field, current.get(field))
+            if value is None or str(value).strip() == "":
+                return None
+            try:
+                return float(value)
+            except (TypeError, ValueError):
+                errors.append(_("{0} must be a number").format(field))
+                return None
+
+        lat, lng = coord("store_latitude"), coord("store_longitude")
+        if (lat is None) != (lng is None):
+            errors.append(_("Set both the store latitude and longitude, or leave both empty"))
+        elif lat is None:
+            clean["store_latitude"] = clean["store_longitude"] = 0  # no store location
+        else:
+            if not -90 <= lat <= 90:
+                errors.append(_("Store latitude must be between -90 and 90"))
+            if not -180 <= lng <= 180:
+                errors.append(_("Store longitude must be between -180 and 180"))
+            if lat == 0 and lng == 0:
+                errors.append(_("0, 0 isn't a real store location; leave both empty for no store"))
+            clean["store_latitude"], clean["store_longitude"] = lat, lng
+    if errors:
+        frappe.throw("; ".join(str(e) for e in errors))
+    return clean
+
+
+@frappe.whitelist()
+@jwt_required
+@role_required(*MANAGER_ROLES)
+def update_delivery_settings(values):
+    """Save MVP Delivery Settings (Delivery Manager / System Manager only).
+
+    values: {field: value} for the fields in DELIVERY_SETTINGS_FIELDS. Any
+    other key refuses the whole save. Saved through the Single doc, so
+    DeliverySettings.validate runs (non-stock charge item, fee >= 0, store
+    coordinates in range). Returns the saved settings.
+    """
+    _manager_guard()
+    if not set(frappe.get_roles()) & set(SETTINGS_EDITOR_ROLES):
+        frappe.local.response.http_status_code = 403
+        frappe.throw(_("Only Delivery Managers can change delivery settings"), frappe.PermissionError)
+    if isinstance(values, str):
+        try:
+            values = json.loads(values or "{}")
+        except ValueError:
+            frappe.throw(_("values must be a JSON object"))
+    if not isinstance(values, dict):
+        frappe.throw(_("values must be a JSON object"))
+    current = _settings_payload()["values"]
+    clean = _clean_settings(values, current)
+    doc = frappe.get_doc("Delivery Settings")
+    doc.update(clean)
+    doc.save()
+    frappe.db.commit()
+    return dict(_settings_payload(), ok=True)
+
+
+# ---------------------------------------------------------------------------
 # Map defaults
 # ---------------------------------------------------------------------------
 

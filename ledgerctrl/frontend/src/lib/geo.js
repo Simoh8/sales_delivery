@@ -18,6 +18,13 @@ export function loadMapDefaults() {
   return defaultsPromise
 }
 
+/** Forget the cached store location (after Delivery Settings change). */
+export function resetMapDefaults() {
+  defaults = { store: null, fallback: NAIROBI }
+  defaultsPromise = null
+  return loadMapDefaults()
+}
+
 /** Numeric, within range, and not the 0,0 placeholder used by test data. */
 export function isValidLatLng(lat, lng) {
   if (lat === null || lat === undefined || lng === null || lng === undefined || lat === '' || lng === '') return false

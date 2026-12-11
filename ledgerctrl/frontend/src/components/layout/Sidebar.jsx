@@ -10,7 +10,7 @@ import { useState } from 'react'
 // Retail MVP navigation (see SCOPE.md). Out-of-scope pages are hidden from
 // the menu only. Their routes still exist in App.jsx: /trips, /earnings,
 // /inspections, /fuel, /maintenance, /zones, /hubs, /expenses, /costs,
-// /profitability, /slas, and /configuration (a duplicate of /settings).
+// /profitability and /slas. /configuration redirects to /settings.
 const NAV = [
   {
     label: 'OVERVIEW',

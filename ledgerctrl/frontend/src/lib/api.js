@@ -174,6 +174,8 @@ export const M = {
   mapDefaults: 'ledgerctrl.ledgerctrl.api.command_center_api.get_map_defaults',
   dashboardMetrics: 'ledgerctrl.ledgerctrl.api.command_center_api.get_dashboard_metrics',
   allowWithoutCode: 'ledgerctrl.ledgerctrl.api.command_center_api.allow_completion_without_otp',
+  deliverySettings: 'ledgerctrl.ledgerctrl.api.command_center_api.get_delivery_settings',
+  updateDeliverySettings: 'ledgerctrl.ledgerctrl.api.command_center_api.update_delivery_settings',
   cancelDelivery: 'ledgerctrl.ledgerctrl.api.command_center_api.cancel_delivery',
   redispatchDelivery: 'ledgerctrl.ledgerctrl.api.command_center_api.redispatch_delivery',
   markReturned: 'ledgerctrl.ledgerctrl.api.command_center_api.mark_returned',

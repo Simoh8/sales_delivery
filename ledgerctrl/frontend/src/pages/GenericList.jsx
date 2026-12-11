@@ -3,7 +3,7 @@ import { useSearchParams, useNavigate, Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { services } from '../lib/services'
 import { useFilters } from '../context/FiltersContext'
-import { DataTable, Spinner, ErrorState, Select, EmptyState } from '../components/ui'
+import { DataTable, ErrorState, Select, EmptyState } from '../components/ui'
 import { PAGE_CONFIGS } from './pageConfigs'
 import RiderSnapshot from '../components/snapshots/RiderSnapshot'
 import DeliverySnapshot from '../components/snapshots/DeliverySnapshot'
@@ -129,10 +129,6 @@ export default function GenericList({ configKey }) {
       }
     : undefined
 
-  if (cfg.view === 'settings') {
-    return <SettingsView cfg={cfg} refreshTick={refreshTick} />
-  }
-
   return (
     <div className="flex h-full flex-col">
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-slate-200 bg-white px-4 py-2.5">
@@ -218,60 +214,4 @@ function companyFilters(cfg, company, branch) {
   if (company && cfg.doctype === 'Delivery Job') f.company = company
   if (branch && cfg.doctype === 'Delivery Job') f.branch = branch
   return f
-}
-
-const SETTING_LABELS = {
-  require_otp: 'Require OTP for delivery',
-  require_signature: 'Require customer signature',
-  require_photograph: 'Require delivery photograph',
-  require_recipient_confirmation: 'Require recipient confirmation',
-  allow_multiple_active_deliveries: 'Allow multiple active deliveries per rider',
-  allow_overlapping_shifts: 'Allow overlapping shifts',
-  allow_multiple_active_vehicle_assignments: 'Allow multiple active vehicle assignments',
-  maintenance_reminder_days: 'Maintenance reminder (days before service)',
-  document_expiry_alert_days: 'Document expiry alert (days)',
-  sla_breach_alert_hours: 'SLA breach alert (hours before breach)',
-}
-
-function SettingsView({ cfg }) {
-  const { refreshTick } = useFilters()
-  const [doc, setDoc] = useState(null)
-  const [loading, setLoading] = useState(true)
-
-  useEffect(() => {
-    setLoading(true)
-    services.listDoctype({ doctype: cfg.doctype, fields: cfg.fields, limit: 1 })
-      .then(r => setDoc(r.data?.[0] || {}))
-      .catch(() => setDoc({}))
-      .finally(() => setLoading(false))
-  }, [cfg, refreshTick])
-
-  return (
-    <div className="h-full overflow-y-auto">
-      <div className="border-b border-slate-200 bg-white px-4 py-2.5">
-        <h2 className="text-sm font-semibold text-slate-900">{cfg.title}</h2>
-        <p className="text-xs text-slate-400">Operational configuration for the delivery module. Edit values in ERPNext Desk → {cfg.doctype}.</p>
-      </div>
-      <div className="max-w-3xl p-4">
-        {loading ? <Spinner /> : (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {cfg.fields.split(',').map(f => {
-              const v = doc?.[f]
-              const isBool = typeof v === 'boolean' || v === 0 || v === 1
-              return (
-                <div key={f} className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-4 py-3">
-                  <span className="text-sm text-slate-700">{SETTING_LABELS[f] || f}</span>
-                  {isBool ? (
-                    <span className={`rounded-md px-2 py-0.5 text-xs font-medium ${v ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>{v ? 'Enabled' : 'Disabled'}</span>
-                  ) : (
-                    <span className="text-sm font-medium text-slate-900">{v ?? '—'}</span>
-                  )}
-                </div>
-              )
-            })}
-          </div>
-        )}
-      </div>
-    </div>
-  )
 }

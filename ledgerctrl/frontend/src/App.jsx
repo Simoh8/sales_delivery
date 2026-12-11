@@ -12,6 +12,7 @@ import ReportsPage from './pages/Reports'
 import GenericList from './pages/GenericList'
 import RunDetail from './pages/RunDetail'
 import RunEditor from './pages/RunEditor'
+import Settings from './pages/Settings'
 import Login from './pages/Login'
 
 function RequireAuth({ children }) {
@@ -55,9 +56,9 @@ export default function App() {
       <Route path="/reports" element={<L><ReportsPage kind="delivery" /></L>} />
       <Route path="/rider-reports" element={<L><ReportsPage kind="rider" /></L>} />
       <Route path="/fleet-reports" element={<L><ReportsPage kind="fleet" /></L>} />
-      <Route path="/settings" element={<L><GenericList configKey="settings" /></L>} />
+      <Route path="/settings" element={<L><Settings /></L>} />
       <Route path="/slas" element={<L><GenericList configKey="slas" /></L>} />
-      <Route path="/configuration" element={<L><GenericList configKey="configuration" /></L>} />
+      <Route path="/configuration" element={<Navigate to="/settings" replace />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   )

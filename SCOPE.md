@@ -156,6 +156,22 @@ A dispatcher groups Pending Dispatch deliveries into one run for one rider and o
 - **Rider app:** `rider_api.get_my_runs`; `get_my_deliveries` returns `stop_sequence` and lists run stops in order. Draft runs are never shown to riders.
 - **Delivery Trip** (ERPNext) stays frozen: runs never create or link one.
 
+### Delivery Settings in the Command Center
+
+The Settings page shows only the MVP settings, grouped as follows:
+- **Delivery jobs:** create jobs automatically, deliver to customer by default, allow multiple active deliveries.
+- **Proof of delivery:** delivery code, photograph, signature.
+- **Delivery fee:** charge item, default fee.
+- **Store location:** latitude and longitude, set on a map.
+
+Delivery Managers and System Managers can edit them (`command_center_api.update_delivery_settings`). Any other key refuses the whole save. Everyone else sees them read-only.
+
+`DeliverySettings.validate` checks every save, desk included: the charge item must be an enabled non-stock item, the fee must be ≥ 0, and the coordinates must be in range (0, 0 means no store location).
+
+These settings are desk-only:
+- **Frozen:** maintenance reminder, document expiry and SLA alert settings.
+- **Not used by the MVP screens:** recipient confirmation, overlapping shifts and multiple vehicle assignments.
+
 ### GPS (implemented)
 
 `rider_api.update_location` writes a GPS Log only for the caller's own job, and only while it is **Out for Delivery** or **Arrived**:
