@@ -12,6 +12,11 @@ Known issues we've chosen not to fix yet.
 - **Create a Sales Return for undelivered quantities** (ERPNext sales process; never modify the original Delivery Note). Partially Delivered jobs record the undelivered quantities, but stock and invoicing still reflect the full Delivery Note.
 - **Riders can read Pending Dispatch Delivery Jobs** through the Employee user-permission quirk: jobs with no driver aren't restricted. Fix in roles/permissions (Feature M).
 - **Remove the legacy Delivery Note OTP custom fields** (`custom_otp_code`, `custom_user_otp`, `custom_otp_verified`): hidden, read-only and cleared since Feature J part 1. Drop them and the `create_delivery_note_otp_fields` patch together.
+- **Automatic delivery pricing** (distance, zone or order value): post-MVP (PRD section 9). Feature F only supports a flat fee entered on the Delivery Note.
+- **Address coordinates (map picker / geocoding):** with the GPS / maps feature. Job creation already reads Address `custom_latitude` / `custom_longitude` if they exist; the older `address_map.js` would fill them, but the fields aren't created yet.
+- **Keep a job's payment in sync with later Sales Invoices / Payment Entries:** payment status and the amount to collect are set when the job is created.
+- **Acknowledge "Delivery Note cancelled" flags:** `dn_cancelled` stays set; add a dispatcher action to resolve it so the dashboard count can go back to 0.
+- **Google Maps API key is hard-coded** in `ledgerctrl/hooks.py` `app_include_js` (key begins `AIzaSy`). Restrict or rotate it and load it from site config.
 - **`DeliveryBatch.dispatch` doesn't check rider availability** (an On Break rider can get run jobs). Fix in Feature I (Delivery Run screens).
 
 ## Frozen-area leaks on kept pages (later feature: remove frozen widgets)
@@ -28,7 +33,7 @@ These pages are still in the Command Center menu (see `SCOPE.md`) but show widge
 - **Dispatch Board:** zone filter and zone label on job cards (`pages/Dispatch.jsx:18`, `:32-33`, `:62`, `:99`).
 - **Delivery Jobs list:** Zone filter, SLA column, Total column (`pages/pageConfigs.jsx:18`, `:28`, `:30`).
 - **Delivery Exceptions list:** Zone column (`pages/pageConfigs.jsx:103`).
-- **Delivery snapshot:** SLA badge and Zone (`components/snapshots/DeliverySnapshot.jsx:58`, `:64`); Charge, Cost, Revenue (`:104-106`); Stops section, built from the frozen Delivery Job Stop (`:210-220`).
+- **Delivery snapshot:** SLA badge and Zone (`components/snapshots/DeliverySnapshot.jsx:58`, `:64`); Stops section, built from the frozen Delivery Job Stop (`:210-220`).
 - **Rider snapshot:** Earnings tab and its data load (`components/snapshots/RiderSnapshot.jsx:64`, `:132`, `:144`); "no zone" text in the job list (`:212`).
 - **Vehicles page:** Fuel column (`pages/Fleet.jsx:70`).
 - **Vehicle snapshot:** fuel cost, fuel efficiency, maintenance cost, cost/delivery KPIs (`components/snapshots/VehicleSnapshot.jsx:60-64`); fuel type (`:75`); latest inspection panel (`:115-122`).

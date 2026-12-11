@@ -159,6 +159,7 @@ export const M = {
   markItemsReturned: 'ledgerctrl.ledgerctrl.api.command_center_api.mark_items_returned',
   setRiderAvailability: 'ledgerctrl.ledgerctrl.api.command_center_api.set_rider_availability',
   mapDefaults: 'ledgerctrl.ledgerctrl.api.command_center_api.get_map_defaults',
+  dashboardMetrics: 'ledgerctrl.ledgerctrl.api.command_center_api.get_dashboard_metrics',
   allowWithoutCode: 'ledgerctrl.ledgerctrl.api.command_center_api.allow_completion_without_otp',
   deliveryAnalytics: 'ledgerctrl.ledgerctrl.api.command_center_api.get_delivery_analytics',
   riderAnalytics: 'ledgerctrl.ledgerctrl.api.command_center_api.get_rider_analytics',

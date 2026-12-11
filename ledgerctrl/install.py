@@ -5,6 +5,7 @@ def after_install():
     """Create custom fields and roles required by ledgerctrl."""
     create_vehicle_type_field()
     create_delivery_note_otp_fields()
+    create_delivery_note_delivery_fields()
     create_roles()
 
 
@@ -44,6 +45,42 @@ def hide_delivery_note_otp_fields():
         pluck="name",
     ):
         frappe.db.set_value("Custom Field", name, {"hidden": 1, "read_only": 1}, update_modified=False)
+    frappe.clear_cache(doctype="Delivery Note")
+
+
+DELIVERY_NOTE_DELIVERY_FIELDS = [
+    {
+        "fieldname": "custom_deliver_to_customer", "label": "Deliver to customer", "fieldtype": "Check",
+        "insert_after": "shipping_address", "default": "0", "in_standard_filter": 1,
+        "description": "Create a delivery job for this Delivery Note. Leave unticked when the customer "
+                       "collects from the store.",
+    },
+    {
+        "fieldname": "custom_charge_delivery_fee", "label": "Charge delivery fee", "fieldtype": "Check",
+        "insert_after": "custom_deliver_to_customer", "default": "0",
+        "depends_on": "eval:doc.custom_deliver_to_customer",
+        "description": "Adds the Delivery Settings delivery charge item to the items.",
+    },
+    {
+        "fieldname": "custom_delivery_fee", "label": "Delivery fee", "fieldtype": "Currency",
+        "insert_after": "custom_charge_delivery_fee", "options": "currency",
+        "depends_on": "eval:doc.custom_deliver_to_customer && doc.custom_charge_delivery_fee",
+    },
+]
+
+
+def create_delivery_note_delivery_fields():
+    """Delivery Note fields for Feature F: delivery is opt-in ("Deliver to
+    customer"), with an optional delivery fee. Not editable after submit."""
+    for spec in DELIVERY_NOTE_DELIVERY_FIELDS:
+        props = dict(spec, allow_on_submit=0)
+        name = frappe.db.get_value("Custom Field", {"dt": "Delivery Note", "fieldname": spec["fieldname"]})
+        if name:
+            doc = frappe.get_doc("Custom Field", name)
+            doc.update(props)
+            doc.save(ignore_permissions=True)
+        else:
+            frappe.get_doc({"doctype": "Custom Field", "dt": "Delivery Note", **props}).insert(ignore_permissions=True)
     frappe.clear_cache(doctype="Delivery Note")
 
 

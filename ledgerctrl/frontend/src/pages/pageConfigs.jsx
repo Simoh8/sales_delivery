@@ -10,7 +10,7 @@ export const PAGE_CONFIGS = {
   deliveries: {
     title: 'Delivery Jobs',
     doctype: 'Delivery Job',
-    fields: 'name,customer,customer_name,status,priority,rider_profile,vehicle,scheduled_date,scheduled_delivery_end,delivery_zone,sla_status,grand_total,number_of_attempts,delay_minutes,company,branch',
+    fields: 'name,customer,customer_name,status,priority,rider_profile,vehicle,scheduled_date,scheduled_delivery_end,delivery_zone,sla_status,grand_total,number_of_attempts,delay_minutes,company,branch,delivery_note,dn_cancelled',
     orderBy: 'scheduled_date desc, creation desc',
     filters: [
       { key: 'status', label: 'Status', options: JOB_STATUSES },
@@ -20,7 +20,14 @@ export const PAGE_CONFIGS = {
     columns: [
       { key: 'name', label: 'Job', render: r => <span className="font-mono text-xs font-medium">{r.name}</span> },
       { key: 'customer_name', label: 'Customer', render: r => r.customer_name || r.customer },
-      { key: 'status', label: 'Status', render: r => <StatusBadge v={r.status} kind="job" /> },
+      { key: 'delivery_note', label: 'Delivery Note', render: r => r.delivery_note
+        ? <span className="font-mono text-[11px]">{r.delivery_note}</span> : '—' },
+      { key: 'status', label: 'Status', render: r => (
+        <span className="inline-flex items-center gap-1">
+          <StatusBadge v={r.status} kind="job" />
+          {r.dn_cancelled ? <span className="rounded border border-rose-200 bg-rose-50 px-1 text-[10px] font-medium text-rose-700">DN cancelled</span> : null}
+        </span>
+      ) },
       { key: 'priority', label: 'Priority' },
       { key: 'rider_profile', label: 'Rider', render: r => r.rider_profile || '—' },
       { key: 'vehicle', label: 'Vehicle' },
@@ -90,12 +97,19 @@ export const PAGE_CONFIGS = {
   exceptions: {
     title: 'Delivery Exceptions',
     doctype: 'Delivery Job',
-    fields: 'name,customer_name,status,priority,rider_profile,vehicle,scheduled_date,delay_minutes,number_of_attempts,delivery_zone,sla_status',
-    filters: { status: 'Failed' },
+    fields: 'name,customer_name,status,priority,rider_profile,vehicle,scheduled_date,delay_minutes,number_of_attempts,delivery_zone,sla_status,delivery_note,dn_cancelled_at',
+    // Tabs (?tab=…): each sets the fixed filters.
+    tabs: [
+      { key: 'failed', label: 'Failed', filters: { status: 'Failed' } },
+      { key: 'dn_cancelled', label: 'Delivery Note cancelled', filters: { dn_cancelled: 1 } },
+    ],
     orderBy: 'modified desc',
     columns: [
       { key: 'name', label: 'Job', render: r => <span className="font-mono text-xs font-medium">{r.name}</span> },
       { key: 'customer_name', label: 'Customer' },
+      { key: 'status', label: 'Status', render: r => <StatusBadge v={r.status} kind="job" /> },
+      { key: 'delivery_note', label: 'Delivery Note', render: r => r.delivery_note
+        ? <span className="font-mono text-[11px]">{r.delivery_note}</span> : '—' },
       { key: 'priority', label: 'Priority' },
       { key: 'rider_profile', label: 'Rider' },
       { key: 'number_of_attempts', label: 'Attempts', className: 'text-right' },

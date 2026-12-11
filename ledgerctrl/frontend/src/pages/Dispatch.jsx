@@ -146,6 +146,7 @@ export default function Dispatch() {
                     </div>
                   </div>
                   <div className="mt-1 text-xs text-slate-600">{j.customer_name}</div>
+                  {j.delivery_note && <div className="text-[10px] text-slate-400">DN <span className="font-mono">{j.delivery_note}</span></div>}
                   <div className="mt-0.5 text-[11px] text-slate-400">
                     {fmtDate(j.scheduled_date)} {fmtTime(j.scheduled_time)}
                     {j.estimated_distance ? ` · ${fmtNum(j.estimated_distance, 1)} km` : ''}

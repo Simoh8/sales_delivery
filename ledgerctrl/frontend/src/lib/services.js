@@ -34,6 +34,7 @@ export const services = {
   setRiderAvailability: (rider, status, notes) =>
     callApi(M.setRiderAvailability, { rider, status, notes }),
   mapDefaults: () => callApi(M.mapDefaults),
+  dashboardMetrics: (company) => callApi(M.dashboardMetrics, { company: company || undefined }),
   allowWithoutCode: (delivery_job, reason) => callApi(M.allowWithoutCode, { delivery_job, reason }),
 
   // analytics

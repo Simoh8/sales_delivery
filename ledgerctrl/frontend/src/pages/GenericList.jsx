@@ -16,8 +16,10 @@ export default function GenericList({ configKey }) {
   // {field: value} object of fixed filters — normalize to a list for UI use.
   const filterList = Array.isArray(cfg.filters) ? cfg.filters : []
   const { refreshTick, company, branch } = useFilters()
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const urlQ = searchParams.get('q') || ''
+  // Optional tabs (cfg.tabs): the active one comes from ?tab=…
+  const tab = cfg.tabs ? (cfg.tabs.find(t => t.key === searchParams.get('tab')) || cfg.tabs[0]) : null
 
   const [rows, setRows] = useState([])
   const [total, setTotal] = useState(0)
@@ -41,7 +43,7 @@ export default function GenericList({ configKey }) {
   }, [cfg]) // eslint-disable-line
 
   const buildFilters = useCallback(() => {
-    const f = { ...(cfg.filters && !Array.isArray(cfg.filters) ? cfg.filters : {}) }
+    const f = { ...(cfg.filters && !Array.isArray(cfg.filters) ? cfg.filters : {}), ...(tab ? tab.filters : {}) }
     ;filterList.forEach(fl => {
       if (filterVals[fl.key]) f[fl.key] = filterVals[fl.key]
     })
@@ -53,7 +55,7 @@ export default function GenericList({ configKey }) {
       return { filters: f, orFilters: { name: ['like', like], customer_name: ['like', like] } }
     }
     return { filters: f }
-  }, [cfg, filterVals, company, branch, q])
+  }, [cfg, filterVals, company, branch, q, tab])
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -94,6 +96,17 @@ export default function GenericList({ configKey }) {
     <div className="flex h-full flex-col">
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-slate-200 bg-white px-4 py-2.5">
         <h2 className="text-sm font-semibold text-slate-900">{cfg.title}</h2>
+        {cfg.tabs && (
+          <div className="flex overflow-hidden rounded-md border border-slate-200">
+            {cfg.tabs.map(t => (
+              <button key={t.key}
+                onClick={() => { setPage(0); setSearchParams(p => { const n = new URLSearchParams(p); n.set('tab', t.key); return n }) }}
+                className={`px-2.5 py-1 text-xs font-medium ${tab?.key === t.key ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-50'}`}>
+                {t.label}
+              </button>
+            ))}
+          </div>
+        )}
         <span className="text-xs text-slate-400">{total.toLocaleString()} records</span>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {cfg.doctype === 'Delivery Job' && (

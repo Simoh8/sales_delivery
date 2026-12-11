@@ -261,10 +261,10 @@ class DeliveryJob(Document):
     def _record_attempt(self, new_status, reason, notes, lat, lng, now, rider):
         """One Delivery Attempt per trip out: recorded at its outcome."""
         if new_status == lc.FAILED:
-            attempt_status = "Customer Unavailable" if reason == "Customer unavailable" else "Failed"
+            attempt_status = lc.ATTEMPT_CUSTOMER_UNAVAILABLE if reason == "Customer unavailable" else lc.ATTEMPT_FAILED
             failure = reason + (f": {notes}" if notes else "")
         elif new_status in lc.DELIVERED_STATUSES:
-            attempt_status, failure = "Successful", None
+            attempt_status, failure = lc.ATTEMPT_SUCCESSFUL, None
         else:
             return None
         attempt = frappe.get_doc({

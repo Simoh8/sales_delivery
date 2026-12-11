@@ -532,6 +532,7 @@ def get_my_deliveries(status=None, limit=50, start=0):
             "number_of_attempts", "grand_total", "payment_status",
             "completed_at", "creation", "delivery_note", "customer_contact",
             "estimated_distance",  # km (DocType label "Estimated Distance (km)")
+            "address_display", "customer_delivery_charge as delivery_fee", "cod_expected",
             "failure_reason", "return_status",
             *(f"{field} as {api}" for api, field in lc.API_TIMESTAMPS.items()),
         ],
@@ -570,7 +571,8 @@ def _add_job_details(jobs):
 
     for job in jobs:
         job["items"] = items_by_job.get(job.name, [])
-        job["address_display"] = _address_text(job.customer_address)
+        # The address copied from the Delivery Note wins; else build it from the Address.
+        job["address_display"] = job.get("address_display") or _address_text(job.customer_address)
         job["customer_phone"] = _customer_phone(job)
         job.pop("customer_contact", None)
 

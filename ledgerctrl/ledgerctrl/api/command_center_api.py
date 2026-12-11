@@ -591,6 +591,97 @@ def get_active_delivery_locations():
 
 
 # ---------------------------------------------------------------------------
+# Dashboard metrics (PRD section 6)
+# ---------------------------------------------------------------------------
+
+@frappe.whitelist()
+@jwt_required
+@role_required(*MANAGER_ROLES)
+def get_dashboard_metrics(company=None):
+    """Today's operational counts for the Command Center dashboard, using the
+    lifecycle constants. Optional company filter. Times are server time.
+
+    success_rate = successful attempts / (successful + failed attempts), as a
+    percentage, for today and the last 7 days (None when there were none).
+    """
+    _manager_guard()
+    today = getdate(nowdate())
+    week_start = add_days(today, -today.weekday())
+    month_start = today.replace(day=1)
+    jf = {"company": company} if company else {}
+
+    def jobs(**filters):
+        return frappe.db.count("Delivery Job", dict(jf, **filters))
+
+    def between(start):
+        return ["between", [f"{start} 00:00:00", f"{today} 23:59:59.999999"]]
+
+    def delivered_since(start):
+        return jobs(status=["in", lc.DELIVERED_STATUSES], completed_at=between(start))
+
+    def attempts_since(start):
+        rows = frappe.db.sql(
+            """SELECT a.attempt_status, COUNT(*) FROM `tabDelivery Attempt` a
+               JOIN `tabDelivery Job` j ON j.name = a.delivery_job
+               WHERE a.attempt_date BETWEEN %(start)s AND %(today)s
+                 AND (%(company)s = '' OR j.company = %(company)s)
+               GROUP BY a.attempt_status""",
+            {"start": start, "today": today, "company": company or ""},
+        )
+        counts = dict(rows)
+        ok = counts.get(lc.ATTEMPT_SUCCESSFUL, 0)
+        failed = sum(counts.get(s, 0) for s in lc.ATTEMPT_FAILED_STATUSES)
+        total = ok + failed
+        return {"successful": ok, "failed": failed, "total": total,
+                "rate": round(ok * 100.0 / total, 1) if total else None}
+
+    att_today, att_7d = attempts_since(today), attempts_since(add_days(today, -6))
+
+    riders = frappe.get_all("Rider Profile", filters={"employment_status": "Active"},
+                            fields=["name", "employee", "company"])
+    if company:
+        riders = [r for r in riders if not r.company or r.company == company]
+    avail_map = _latest_availability()
+    jobs_map = _rider_jobs_map(riders)
+    available_riders = sum(
+        1 for r in riders if _board_state(avail_map.get(r.name), jobs_map.get(r.name, []))["board_group"] == "available")
+
+    vehicles = set(frappe.get_all("Vehicle", filters={"company": company} if company else {}, pluck="name"))
+    in_use = set(frappe.get_all("Delivery Job", filters=dict(jf, status=["in", lc.ACTIVE_STATUSES + [lc.FAILED]],
+                                                            vehicle=["is", "set"]), pluck="vehicle"))
+    in_maintenance = set(frappe.get_all("Vehicle Maintenance Record", filters={"status": ["in", ["Open", "In Progress"]]},
+                                        pluck="vehicle"))
+
+    return {
+        "success_key": 1,
+        "generated_at": str(now_datetime()),
+        "company": company or None,
+        "date": str(today),
+        "metrics": {
+            "deliveries_today": jobs(scheduled_date=today, status=["!=", lc.CANCELLED]),
+            "pending_dispatch": jobs(status=lc.PENDING_DISPATCH),
+            "active_runs": frappe.db.count("Delivery Batch", dict(
+                jf, batch_status=["in", [lc.RUN_ASSIGNED, lc.RUN_IN_PROGRESS]])),
+            "delivered_today": delivered_since(today),
+            "failed_today": att_today["failed"],
+            "available_riders": available_riders,
+            "available_vehicles": len(vehicles - in_use - in_maintenance),
+            "success_rate_today": att_today["rate"],
+            "success_rate_7d": att_7d["rate"],
+            "attempts_today": att_today["total"],
+            "attempts_7d": att_7d["total"],
+            "attempts": {"today": att_today, "last_7_days": att_7d},
+            "deliveries_made": {
+                "today": delivered_since(today),
+                "week": delivered_since(week_start),
+                "month": delivered_since(month_start),
+            },
+            "dn_cancelled": jobs(dn_cancelled=1),
+        },
+    }
+
+
+# ---------------------------------------------------------------------------
 # Map defaults
 # ---------------------------------------------------------------------------
 
@@ -713,7 +804,7 @@ def get_dispatch_board_data():
             "latitude", "longitude", "scheduled_date", "scheduled_time",
             "scheduled_delivery_end", "delivery_batch", "delivery_zone",
             "estimated_distance", "grand_total", "company", "branch",
-            "number_of_attempts", "delivery_type",
+            "number_of_attempts", "delivery_type", "delivery_note", "address_display",
         ],
         order_by="priority desc, scheduled_date asc, creation asc",
         limit_page_length=500,
@@ -1231,6 +1322,7 @@ def get_delivery_snapshot(delivery_job):
          "actual_delivery_cost", "delivery_revenue", "cod_expected", "cod_collected",
          "sla_status", "proof_of_delivery", "grand_total", "payment_status",
          "return_status", "items_returned_at", "items_returned_by",
+         "dn_cancelled", "dn_cancelled_at", "address_display", "cod_expected", "created_via",
          "delivery_notes", "special_instructions", "created_via", "creation",
          "modified"],
         as_dict=True,

@@ -10,8 +10,11 @@
   "customer",
   "customer_name",
   "customer_address",
+  "address_display",
   "customer_contact",
   "delivery_note",
+  "dn_cancelled",
+  "dn_cancelled_at",
   "delivery_trip",
   "column_break_basic",
   "driver",
@@ -393,9 +396,10 @@
    "label": "Operations & Commercials"
   },
   {
+   "description": "The delivery fee charged on the Delivery Note (its delivery charge item row).",
    "fieldname": "customer_delivery_charge",
    "fieldtype": "Currency",
-   "label": "Customer Delivery Charge"
+   "label": "Delivery Fee"
   },
   {
    "fieldname": "actual_delivery_cost",
@@ -486,7 +490,7 @@
    "fieldname": "created_via",
    "fieldtype": "Select",
    "label": "Created Via",
-   "options": "Manual\nAPI\nMobile App"
+   "options": "Manual\nAPI\nMobile App\nDelivery Note"
   },
   {
    "fieldname": "idempotency_key",
@@ -537,6 +541,29 @@
    "label": "Items Returned Confirmed By",
    "options": "User",
    "read_only": 1
+  },
+  {
+   "description": "Copied from the Delivery Note's shipping address when the job is created.",
+   "fieldname": "address_display",
+   "fieldtype": "Small Text",
+   "label": "Delivery Address",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "description": "The Delivery Note was cancelled after the rider left with the goods. Needs a dispatcher.",
+   "fieldname": "dn_cancelled",
+   "fieldtype": "Check",
+   "in_standard_filter": 1,
+   "label": "Delivery Note Cancelled",
+   "read_only": 1
+  },
+  {
+   "depends_on": "dn_cancelled",
+   "fieldname": "dn_cancelled_at",
+   "fieldtype": "Datetime",
+   "label": "Delivery Note Cancelled At",
+   "read_only": 1
   }
  ],
  "index_web_pages_for_search": 1,
@@ -570,7 +597,7 @@
    "link_fieldname": "delivery_job"
   }
  ],
- "modified": "2026-12-10 14:03:34.997580",
+ "modified": "2026-12-11 11:12:17.249164",
  "modified_by": "Administrator",
  "module": "Ledgerctrl",
  "name": "Delivery Job",

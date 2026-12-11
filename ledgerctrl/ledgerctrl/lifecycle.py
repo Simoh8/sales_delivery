@@ -6,6 +6,7 @@ itself is DeliveryJob.transition (doctype/delivery_job/delivery_job.py);
 no other code may set Delivery Job.status.
 """
 
+from contextlib import contextmanager
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -98,6 +99,12 @@ ACTION_REQUIREMENTS = {
     "fail": {"reason": "one of failure_reasons", "notes": "required when reason is Other"},
     "return": {},
 }
+
+# Delivery Attempt outcomes (one attempt per trip out, recorded at its outcome).
+ATTEMPT_SUCCESSFUL = "Successful"
+ATTEMPT_FAILED = "Failed"
+ATTEMPT_CUSTOMER_UNAVAILABLE = "Customer Unavailable"
+ATTEMPT_FAILED_STATUSES = (ATTEMPT_FAILED, ATTEMPT_CUSTOMER_UNAVAILABLE)
 
 FAILURE_REASONS = [
     "Customer unavailable",
@@ -213,10 +220,26 @@ def rider_owns_job(job, rider):
     return bool(employee) and job.driver == employee
 
 
+@contextmanager
+def as_system():
+    """Let server hooks act as the System actor for any user.
+
+    Only ledgerctrl's own Delivery Note hooks use this (cancelling a job when
+    its Delivery Note is cancelled). The Delivery Event still records the
+    real user in created_by. Outside this block, System is Administrator only.
+    """
+    previous = frappe.flags.get("ledgerctrl_system_actor")
+    frappe.flags.ledgerctrl_system_actor = True
+    try:
+        yield
+    finally:
+        frappe.flags.ledgerctrl_system_actor = previous
+
+
 def user_can_act_as(actor_role, job, user=None):
     user = user or frappe.session.user
     if actor_role == SYSTEM:
-        return user == "Administrator"
+        return user == "Administrator" or bool(frappe.flags.get("ledgerctrl_system_actor"))
     if actor_role == RIDER:
         return rider_owns_job(job, rider_for_user(user))
     roles = set(frappe.get_roles(user))

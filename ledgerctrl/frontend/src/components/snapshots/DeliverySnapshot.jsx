@@ -118,6 +118,11 @@ export default function DeliverySnapshot({ open, jobName, onClose }) {
               {(j.delay_minutes || 0) > 0 && <span className="font-medium text-rose-600">{j.delay_minutes}m delayed</span>}
             </div>
             <DeliveryCodeLine code={snap.delivery_code} status={j.status} />
+            {j.dn_cancelled ? (
+              <div className="mt-2 rounded-md border border-rose-200 bg-rose-50 px-3 py-1.5 text-[11px] text-rose-700">
+                Delivery Note {j.delivery_note} was cancelled {fmtDateTime(j.dn_cancelled_at)} while this delivery was already under way. Decide whether to complete it or bring the goods back.
+              </div>
+            ) : null}
           </div>
 
           <div className="max-h-[65vh] overflow-y-auto p-5">
@@ -135,9 +140,7 @@ export default function DeliverySnapshot({ open, jobName, onClose }) {
                     <Field label="Attempts">{j.number_of_attempts ?? 0}</Field>
                     <Field label="Distance">{j.actual_distance != null ? `${fmtNum(j.actual_distance, 1)} km` : j.estimated_distance != null ? `est. ${fmtNum(j.estimated_distance, 1)} km` : '—'}</Field>
                     <Field label="Duration">{j.actual_duration != null ? fmtDuration(j.actual_duration) : '—'}</Field>
-                    <Field label="Charge">{fmtMoney(j.customer_delivery_charge)}</Field>
-                    <Field label="Cost">{fmtMoney(j.actual_delivery_cost)}</Field>
-                    <Field label="Revenue">{fmtMoney(j.delivery_revenue)}</Field>
+                    <Field label="Delivery fee">{j.customer_delivery_charge ? fmtMoney(j.customer_delivery_charge) : '—'}</Field>
                     <Field label="Payment">{j.payment_status || '—'}</Field>
                   </div>
                 </div>

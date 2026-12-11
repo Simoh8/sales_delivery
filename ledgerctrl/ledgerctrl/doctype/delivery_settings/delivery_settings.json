@@ -20,7 +20,13 @@
   "section_break_store",
   "store_latitude",
   "column_break_store",
-  "store_longitude"
+  "store_longitude",
+  "section_break_delivery_notes",
+  "auto_create_delivery_jobs",
+  "deliver_to_customer_by_default",
+  "column_break_delivery_notes",
+  "delivery_charge_item",
+  "default_delivery_fee"
  ],
  "fields": [
   {
@@ -123,10 +129,45 @@
    "fieldtype": "Float",
    "label": "Store Longitude",
    "precision": "6"
+  },
+  {
+   "fieldname": "section_break_delivery_notes",
+   "fieldtype": "Section Break",
+   "label": "Delivery Notes"
+  },
+  {
+   "default": "1",
+   "description": "Create a Delivery Job when a Delivery Note marked \"Deliver to customer\" is submitted.",
+   "fieldname": "auto_create_delivery_jobs",
+   "fieldtype": "Check",
+   "label": "Create delivery jobs automatically"
+  },
+  {
+   "default": "0",
+   "description": "New Delivery Notes start with \"Deliver to customer\" ticked. Otherwise the customer collects from the store.",
+   "fieldname": "deliver_to_customer_by_default",
+   "fieldtype": "Check",
+   "label": "Deliver to customer by default"
+  },
+  {
+   "fieldname": "column_break_delivery_notes",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "A non-stock service item added to the Delivery Note when \"Charge delivery fee\" is ticked.",
+   "fieldname": "delivery_charge_item",
+   "fieldtype": "Link",
+   "label": "Delivery charge item",
+   "options": "Item"
+  },
+  {
+   "fieldname": "default_delivery_fee",
+   "fieldtype": "Currency",
+   "label": "Default delivery fee"
   }
  ],
  "issingle": 1,
- "modified": "2026-12-10 14:03:34.997580",
+ "modified": "2026-12-11 11:12:17.249164",
  "modified_by": "Administrator",
  "module": "Ledgerctrl",
  "name": "Delivery Settings",

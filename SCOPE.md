@@ -4,9 +4,9 @@ Scope source: **"MVP Product Requirements Document: Next Mile Delivery App for E
 
 ## Retail model
 
-A store or retail company uses ERPNext to deliver its own customers' orders with its own riders and vehicles. A submitted Delivery Note becomes a Delivery Job. A dispatcher assigns the job to a rider, alone or grouped into a Delivery Run, and the rider delivers it and captures proof of delivery.
+A store or retail company uses ERPNext to deliver its own customers' orders with its own riders and vehicles. A submitted Delivery Note marked **Deliver to customer** becomes a Delivery Job; otherwise the customer collects from the store. A dispatcher assigns the job to a rider, alone or grouped into a Delivery Run, and the rider delivers it and captures proof of delivery.
 
-The MVP has **no** warehouse or pickup travel tracking, and **no** courier economics: no delivery charges, costs, margins or rider earnings. Zone and SLA management are frozen too.
+The MVP has **no** warehouse or pickup travel tracking, and **no** courier economics: no delivery pricing, costs, margins or rider earnings. The one exception is an optional, flat **delivery fee** entered on the Delivery Note and invoiced by ERPNext (Feature F). Zone and SLA management are frozen too.
 
 ## Modules
 
@@ -23,7 +23,7 @@ The MVP has **no** warehouse or pickup travel tracking, and **no** courier econo
 These stay installed with their data intact. They have no Command Center menu entry and get no new work in the MVP. Their routes still resolve if opened directly.
 
 - **DocTypes:** Delivery Job Stop, Delivery Zone, Rider Zone, Delivery SLA, Delivery Expense, Fuel Log, Vehicle Maintenance Record, Vehicle Inspection, Rider Document.
-- **Fields on kept DocTypes:** the cost, revenue and profitability fields stay in the schema, but no MVP screen relies on them. On Delivery Job these are `customer_delivery_charge`, `actual_delivery_cost`, `delivery_revenue`, `delivery_zone` and `sla_status`.
+- **Fields on kept DocTypes:** the cost, revenue and profitability fields stay in the schema, but no MVP screen relies on them. On Delivery Job these are `actual_delivery_cost`, `delivery_revenue`, `delivery_zone` and `sla_status`. (`customer_delivery_charge` is **no longer frozen**: it holds the Delivery Note's delivery fee, labelled "Delivery fee"; Feature F.)
 - **Reports and Command Center pages:** the cost, revenue, profitability, fuel, maintenance, zone and SLA reports, plus these pages: Delivery Trips, Rider Earnings, Vehicle Inspections, Fuel Management, Maintenance, Delivery Zones, Delivery Hubs, Delivery Expenses, Delivery Costs, Delivery Profitability, Delivery SLAs.
 - **Known leaks:** frozen widgets that still appear on kept pages are listed in `BACKLOG.md`.
 
@@ -170,9 +170,34 @@ The patch `ledgerctrl.patches.retail_lifecycle_statuses` converts existing data:
 | Delivery Proof | Proof of Delivery |
 | Driver Shift | Rider Shift |
 
+## Delivery Notes become Delivery Jobs (implemented, Feature F)
+
+- **Opt-in:** a Delivery Job is created on submit **only** when the Delivery Note's **Deliver to customer** box is ticked. Otherwise the customer collects from the store.
+  - Delivery Settings > **Deliver to customer by default** ticks the box on new Delivery Notes.
+  - **Create delivery jobs automatically** is the global switch.
+  - Returns and internal transfers never get a job.
+- **One job per Delivery Note**, created as Pending Dispatch:
+  - Copied from the Delivery Note: the shipping address (falling back to the customer address) and its text, contact, company, items, totals, instructions and payment.
+  - Scheduled date: the linked Sales Order's delivery date when there is one, otherwise the posting date.
+  - Coordinates: from Address `custom_latitude` / `custom_longitude` (or `latitude` / `longitude`) only when those fields exist and hold real values.
+  - Payment comes from linked submitted Sales Invoices, as the outstanding amount, prorated if an invoice covers several notes. Without an invoice: Unpaid, collect the total.
+  - An amended Delivery Note gets its own job.
+- **Failures never block the submit:** they are logged ("Delivery Job from Delivery Note") and shown, and the **Create Delivery Job** button fixes it.
+  - The button is for dispatchers and managers, on any submitted note without a job, ticked or not.
+  - `delivery_jobs.backfill_delivery_jobs` (dry run, `treat_as_delivery`) covers older notes.
+- **Cancelling the Delivery Note:**
+  - A job that is Pending Dispatch, Assigned or Accepted is cancelled as the System actor (`lc.as_system()`). The reason is "Delivery Note cancelled"; the rider stays on the job for history, and the Assignment History records Unassigned.
+  - A later job is left alone, flagged `dn_cancelled`, and gets an Exception event. Dispatchers see it on the Exceptions page ("Delivery Note cancelled" tab), the delivery snapshot and the dashboard.
+- **Delivery fee (optional, flat; ERPNext invoices it):**
+  - Delivery Settings > **Delivery charge item** (a non-stock service item) and **Default delivery fee**.
+  - On the Delivery Note, **Charge delivery fee** + **Delivery fee** keep one item row for that item, before submit only.
+  - The job stores the fee in `customer_delivery_charge` ("Delivery fee") and doesn't list it as goods. The amount to collect counts it once, because it's already in the Delivery Note total.
+
 ## Rule: Delivery Notes are read-only to delivery execution
 
 Delivery execution **never closes, cancels or changes a submitted Delivery Note**. Delivery state lives on the Delivery Job and its child records.
+
+Our code never writes a Delivery Note, apart from the delivery-fee item row the user asks for **before** submitting (Feature F). The old "Close with OTP" desk button, which closed and saved submitted Delivery Notes, is removed.
 
 **Implemented (Features D and J part 1):**
 - Delivery Notes get no delivery code. The submit hook is gone, and the legacy `custom_otp_*` fields are hidden, read-only and cleared.

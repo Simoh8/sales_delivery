@@ -218,7 +218,8 @@ Profile or their driver Employee.
   "scheduled_date": "2026-12-04", "scheduled_time": "9:30:00",
   "latitude": -1.2864, "longitude": 36.8172,
   "delivery_batch": null, "delivery_zone": null,
-  "number_of_attempts": 0, "grand_total": 1000.0, "payment_status": "Unpaid",
+  "number_of_attempts": 0, "grand_total": 1150.0, "payment_status": "Unpaid",
+  "cod_expected": 1150.0, "delivery_fee": 150.0,
   "estimated_distance": 3.5,
   "delivery_note": "MAT-DN-2026-00004",
   "failure_reason": null,
@@ -241,6 +242,14 @@ Profile or their driver Employee.
 }]}}
 ```
 
+- `address_display`: the delivery address as plain text, copied from the
+  Delivery Note's shipping address when the job was created (otherwise built
+  from the Address).
+- `grand_total` is the Delivery Note total, including any delivery fee.
+- `delivery_fee`: the delivery fee charged on the Delivery Note (0 if none).
+  It's already inside `grand_total`; don't add it again.
+- `payment_status` and `cod_expected`: what the customer still owes, from the
+  Delivery Note or its Sales Invoice. Collect `cod_expected` (0 when Paid).
 - `estimated_distance` is in **km**.
 - `latitude`/`longitude` of `0, 0` mean "no coordinates".
 - Each lifecycle timestamp (`assigned_at` … `cancelled_at`) is server time, or

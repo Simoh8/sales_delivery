@@ -64,7 +64,7 @@ app_include_js = [
     "https://unpkg.com/leaflet@1.9.3/dist/leaflet.js",
     "https://maps.googleapis.com/maps/api/js?key=AIzaSyClcVmsDzi8fZ_pXoIzBqZHhXj7_Yvund0&libraries=places",
     "/assets/ledgerctrl/js/address_map.js",
-    "/assets/ledgerctrl/js/delivery_note.js",
+    # delivery_note.js is loaded for the Delivery Note form only (doctype_js below).
         ]
 
 
@@ -96,6 +96,7 @@ app_include_css = [
 
 # include js in doctype views
 # doctype_js = {"doctype" : "public/js/doctype.js"}
+doctype_js = {"Delivery Note": "public/js/delivery_note.js"}
 # doctype_list_js = {"doctype" : "public/js/doctype_list.js"}
 # doctype_tree_js = {"doctype" : "public/js/doctype_tree.js"}
 # doctype_calendar_js = {"doctype" : "public/js/doctype_calendar.js"}
@@ -206,8 +207,15 @@ permission_query_conditions = {
 # 	}
 # }
 doc_events = {
-    # Delivery Notes get no delivery code any more: codes are per Delivery Job
-    # (Delivery OTP). Delivery execution never changes a Delivery Note (SCOPE.md).
+    # Delivery is opt-in ("Deliver to customer"): submitting creates the
+    # Delivery Job; cancelling cancels or flags it. Our code never writes the
+    # Delivery Note, apart from the delivery-fee row the user asks for before
+    # submitting (SCOPE.md). Delivery codes live on the job, not the note.
+    "Delivery Note": {
+        "before_validate": "ledgerctrl.ledgerctrl.delivery_jobs.apply_delivery_fee",
+        "on_submit": "ledgerctrl.ledgerctrl.delivery_jobs.on_submit",
+        "on_cancel": "ledgerctrl.ledgerctrl.delivery_jobs.on_cancel",
+    },
     "Delivery Job": {
         "on_update": "ledgerctrl.ledgerctrl.doctype.delivery_job.delivery_job_events.on_job_update"
     },
