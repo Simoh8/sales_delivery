@@ -155,6 +155,7 @@ def rider_details(rider):
         "gender": (emp or {}).get("gender"),
         "date_of_birth": str(emp.date_of_birth) if emp and emp.date_of_birth else None,
         "can_edit": can_manage_fleet(),
+        "equipment": _equipment(rider=rider),
     }
 
 
@@ -176,4 +177,11 @@ def vehicle_details(vehicle):
     out["on_run"] = runs.vehicle_active_run(vehicle)
     out.update(vehicle_expiries(row))
     out["can_edit"] = can_manage_fleet()
+    out["equipment"] = _equipment(vehicle=vehicle)
     return out
+
+
+def _equipment(rider=None, vehicle=None):
+    from ledgerctrl.ledgerctrl import assets
+
+    return assets.equipment_for(rider=rider, vehicle=vehicle)

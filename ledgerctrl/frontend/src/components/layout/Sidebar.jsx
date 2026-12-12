@@ -1,7 +1,7 @@
 import { NavLink } from 'react-router-dom'
 import {
   LayoutDashboard, BarChart3, Package, KanbanSquare, Layers, TriangleAlert,
-  Bike, Clock, TrendingUp, Truck, Link2, ClipboardCheck,
+  Bike, Clock, TrendingUp, Truck, Link2, ClipboardCheck, Wrench,
   Map, FileText, UserCheck, Settings,
   PanelLeftClose, PanelLeftOpen, Boxes,
 } from 'lucide-react'
@@ -42,6 +42,7 @@ const NAV = [
     label: 'FLEET',
     items: [
       { to: '/vehicles', label: 'Vehicles', icon: Truck },
+      { to: '/equipment', label: 'Equipment', icon: Wrench },
       { to: '/fleet-assignments', label: 'Fleet Assignments', icon: Link2 },
     ],
   },

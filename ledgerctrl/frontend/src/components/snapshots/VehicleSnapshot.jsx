@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ExpiryBadge, EditVehicle, useFleetOptions } from '../fleet'
+import { EquipmentList } from '../../pages/Equipment'
 import { Modal, Badge, Spinner, EmptyState, SectionTitle, Field, KpiCard } from '../ui'
 import { services } from '../../lib/services'
 import {
@@ -92,6 +93,10 @@ export default function VehicleSnapshot({ open, vehicleName, onClose }) {
                     <Field label="Acquired">{fmtDate(v.acquisition_date)}</Field>
                     <Field label="Home location">{v.location || '—'}</Field>
                   </div>
+                </div>
+                <div>
+                  <SectionTitle>Current equipment</SectionTitle>
+                  <EquipmentList items={snap.fleet?.equipment} empty="No equipment on this vehicle" />
                 </div>
 
                 <div>

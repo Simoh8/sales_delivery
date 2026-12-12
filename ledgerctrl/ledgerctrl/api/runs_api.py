@@ -19,6 +19,7 @@ from frappe.utils import cint, flt, getdate, nowdate
 from ledgerctrl.ledgerctrl import lifecycle as lc
 from ledgerctrl.ledgerctrl import runs
 from ledgerctrl.ledgerctrl import fleet
+from ledgerctrl.ledgerctrl import assets
 from ledgerctrl.ledgerctrl.api import command_center_api as cc
 from ledgerctrl.ledgerctrl.api.decorators import jwt_required, role_required
 
@@ -107,6 +108,11 @@ def run_payload(run):
         "stops": stops,
         "summary": runs.run_summary([s.name for s in stops], doc.assigned_vehicle),
         "actions": _actions(doc, bool(lc.staff_actor_role())),
+        # Read-only: equipment the run's rider and vehicle hold.
+        "equipment": {
+            "rider": assets.equipment_for(rider=doc.assigned_rider) if doc.assigned_rider else [],
+            "vehicle": assets.equipment_for(vehicle=doc.assigned_vehicle) if doc.assigned_vehicle else [],
+        },
     }
 
 

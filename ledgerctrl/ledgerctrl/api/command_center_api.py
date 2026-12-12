@@ -45,6 +45,8 @@ LISTABLE_DOCTYPES = {
     "Delivery Job",
     "Delivery Batch",
     "Delivery Batch Item",
+    "Delivery Asset",
+    "Asset Handover",
     "Delivery Attempt",
     "Delivery Event",
     "Delivery Job Stop",

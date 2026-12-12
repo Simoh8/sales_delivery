@@ -114,6 +114,9 @@ export default function RiderSnapshot({ open, riderName, liveRider, onClose, onE
                   <span>ID: {rider.name}</span>
                   {snap.fleet?.licence_number && <span>Licence: {snap.fleet.licence_number}{snap.fleet.licence_class ? ` (class ${snap.fleet.licence_class})` : ''}</span>}
                   {snap.fleet?.national_id && <span>National ID: {snap.fleet.national_id}</span>}
+                  {snap.fleet?.equipment?.length > 0 && (
+                    <span className="text-slate-600">Equipment: {snap.fleet.equipment.map(e => e.asset_name + (e.condition !== 'Good' ? ` (${e.condition.toLowerCase()})` : '')).join(', ')}</span>
+                  )}
                   {rider.employee && <span>Employee: {rider.employee_name || rider.employee}</span>}
                   {rider.mobile_number && <span className="flex items-center gap-1"><Phone size={11} />{rider.mobile_number}</span>}
                   {snap.vehicle?.license_plate && (

@@ -95,6 +95,7 @@ def _require_rider():
 def get_my_profile():
     rider = _require_rider()
     from ledgerctrl.ledgerctrl import fleet
+    from ledgerctrl.ledgerctrl.assets import rider_app_equipment
 
     profile = frappe.get_doc("Rider Profile", rider)
     licence = fleet.expiry_state(profile.licence_expiry)
@@ -117,6 +118,8 @@ def get_my_profile():
             "licence_expiry": str(profile.licence_expiry) if profile.licence_expiry else None,
             "licence_state": licence["state"],
             "licence_days_left": licence["days"],
+            # Same rows as get_my_equipment.
+            "assigned_equipment": rider_app_equipment(rider),
         },
     }
 
@@ -584,6 +587,19 @@ def get_my_deliveries(status=None, limit=50, start=0):
         "LIMIT %d OFFSET %d" % (min(int(limit), 100), max(int(start), 0)),
     )
     return {"success_key": 1, "ok": True, "data": _finish_jobs(jobs)}
+
+
+@frappe.whitelist()
+@jwt_required
+@rider_endpoint
+def get_my_equipment():
+    """Delivery equipment the rider has: assigned to them, or to their
+    default vehicle or the vehicle of one of their Assigned / In Progress
+    runs (held_via "rider" or "vehicle")."""
+    from ledgerctrl.ledgerctrl.assets import rider_app_equipment
+
+    rider = _require_rider()
+    return {"success_key": 1, "ok": True, "data": rider_app_equipment(rider)}
 
 
 @frappe.whitelist()

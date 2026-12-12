@@ -11,6 +11,7 @@ import RunMap from '../components/map/RunMap'
 import DeliverySnapshot from '../components/snapshots/DeliverySnapshot'
 import { RunSummary, NoAddressBadge, useConfirmedAction, useCandidateFilters, CandidateRow } from '../components/runs'
 import { ArrowLeft, Layers, Truck, User } from 'lucide-react'
+import { EquipmentList } from './Equipment'
 
 export default function RunDetail() {
   const { name } = useParams()
@@ -95,6 +96,18 @@ export default function RunDetail() {
 
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
         <RunSummary summary={run.summary} />
+        {(run.equipment?.rider?.length > 0 || run.equipment?.vehicle?.length > 0) && (
+          <div className="grid grid-cols-1 gap-3 rounded-lg border border-slate-200 bg-white p-3 sm:grid-cols-2">
+            <div>
+              <div className="mb-1 text-[10px] font-medium uppercase tracking-wide text-slate-400">Equipment with {run.rider_name || 'the rider'}</div>
+              <EquipmentList items={run.equipment.rider} empty="None" />
+            </div>
+            <div>
+              <div className="mb-1 text-[10px] font-medium uppercase tracking-wide text-slate-400">Equipment on {run.vehicle?.license_plate || 'the vehicle'}</div>
+              <EquipmentList items={run.equipment.vehicle} empty="None" />
+            </div>
+          </div>
+        )}
         <div className="grid grid-cols-1 gap-3 xl:grid-cols-[1fr_420px]">
           <div>
             <div className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">Stops in order</div>

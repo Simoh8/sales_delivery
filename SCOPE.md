@@ -178,6 +178,26 @@ PRD module 3 (Delivery Driver = Rider Profile) and module 4 (Vehicle = ERPNext V
 - **Vehicle status:** Available, Maintenance or Inactive, set by hand. Assigned is set only by Delivery Runs. The status can't be changed by hand while the vehicle is on an Assigned or In Progress run.
 - **Permissions:** Rider Profile is read-only for Delivery Riders, Dispatchers and Supervisors.
 
+### Delivery equipment (Feature H)
+
+PRD module 4, company assets. Accounting and depreciation stay in ERPNext; a Delivery Asset can optionally link to an ERPNext Asset.
+
+- **Delivery Asset:** `asset_code` (unique; also the ID), `asset_name`, `asset_type`, `serial_number`, `company`, `condition` (Good / Damaged / Under repair), `status` (Available / Assigned / Lost / Retired), `assigned_rider`, `assigned_vehicle`. An asset is with at most one rider and/or one vehicle.
+- **Changes go through `ledgerctrl.assets.change_asset`:** status, condition and holder change only there. Each change writes an append-only **Asset Handover** row (action, from/to rider and vehicle, condition, reason, who, when). Direct edits are refused, and the history can't be edited or deleted. Registering an asset writes a "Register" row.
+- **Actions:**
+  - Assign: only Available assets. Lost and Retired can't be assigned; Damaged needs a confirmation; Under repair is refused.
+  - Return: also for a Lost asset, which records it as found.
+  - Transfer.
+  - Report damage and Report missing: reason required.
+  - Send for repair and Retire: reason required.
+  - Repair complete.
+- **Roles:**
+  - Delivery Managers and System Managers register and edit assets, and are the only ones who can send for repair, mark repaired or retire.
+  - Dispatchers and Supervisors assign, return, transfer, and report damage or loss.
+  - Analysts read only.
+  - Riders read their own equipment through `rider_api.get_my_equipment`.
+- **Command Center:** an Equipment page (FLEET). Rider and vehicle snapshots show their current equipment; the run page shows the rider's and vehicle's equipment, read-only.
+
 ### Delivery Settings in the Command Center
 
 The Settings page shows only the MVP settings, grouped as follows:

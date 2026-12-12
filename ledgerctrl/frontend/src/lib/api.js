@@ -195,6 +195,12 @@ export const M = {
   updateRider: 'ledgerctrl.ledgerctrl.api.fleet_api.update_rider',
   createVehicle: 'ledgerctrl.ledgerctrl.api.fleet_api.create_vehicle',
   updateVehicle: 'ledgerctrl.ledgerctrl.api.fleet_api.update_vehicle',
+  // Delivery equipment (Feature H)
+  getAsset: 'ledgerctrl.ledgerctrl.api.assets_api.get_asset',
+  assetOptions: 'ledgerctrl.ledgerctrl.api.assets_api.get_asset_options',
+  createAsset: 'ledgerctrl.ledgerctrl.api.assets_api.create_asset',
+  updateAsset: 'ledgerctrl.ledgerctrl.api.assets_api.update_asset',
+  assetAction: 'ledgerctrl.ledgerctrl.api.assets_api.asset_action',
   // Delivery Runs (DocType: Delivery Batch)
   getRun: 'ledgerctrl.ledgerctrl.api.runs_api.get_run',
   previewRun: 'ledgerctrl.ledgerctrl.api.runs_api.preview_run',

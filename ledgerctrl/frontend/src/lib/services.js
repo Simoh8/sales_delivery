@@ -52,6 +52,15 @@ export const services = {
   createVehicle: (values) => callApi(M.createVehicle, { values: JSON.stringify(values) }),
   updateVehicle: (vehicle, values) => callApi(M.updateVehicle, { vehicle, values: JSON.stringify(values) }),
 
+  // delivery equipment
+  getAsset: (asset) => callApi(M.getAsset, { asset }),
+  assetOptions: () => callApi(M.assetOptions),
+  createAsset: (values) => callApi(M.createAsset, { values: JSON.stringify(values) }),
+  updateAsset: (asset, values) => callApi(M.updateAsset, { asset, values: JSON.stringify(values) }),
+  assetAction: (asset, action, { rider, vehicle, condition, reason, confirm } = {}) =>
+    callApi(M.assetAction, { asset, action, rider: rider || undefined, vehicle: vehicle || undefined,
+      condition: condition || undefined, reason: reason || undefined, confirm: confirm ? 1 : 0 }),
+
   // delivery runs
   getRun: (run) => callApi(M.getRun, { run }),
   previewRun: (jobs, vehicle) => callApi(M.previewRun, { jobs: JSON.stringify(jobs), vehicle: vehicle || undefined }),

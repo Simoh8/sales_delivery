@@ -13,6 +13,8 @@ Known issues we've chosen not to fix yet.
 - **Keep a job's payment in sync with later Sales Invoices / Payment Entries:** payment status and the amount to collect are set when the job is created.
 - **Google Maps API key is hard-coded** in `ledgerctrl/hooks.py` `app_include_js` (key begins `AIzaSy`). Restrict or rotate it and load it from site config.
 - **Vehicle volume (m³) for Delivery Runs:** only weight is checked against the vehicle's capacity (Feature I). Add a volume capacity and item volumes if bulky goods need it.
+- **Run-level equipment:** equipment is assigned to a rider or a vehicle; it can't yet be assigned to a Delivery Run, or checked against what a run needs (Feature H shows the rider's and vehicle's equipment on the run page, read-only).
+- **Rider-reported equipment issues:** the rider app can only list its equipment; damage, loss and returns are recorded by the store in the Command Center.
 - **Route optimisation for Delivery Runs** (post-MVP): stop order is set by hand; the run's distance is the jobs' estimates or a straight line.
 
 ## Frozen-area leaks on kept pages (later feature: remove frozen widgets)

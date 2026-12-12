@@ -190,8 +190,15 @@ JWT required. No parameters.
   "verification_status": "Verified", "default_vehicle": "KDA 123A",
   "operating_zones": ["Westlands"],
   "licence_number": "DL-123456", "licence_class": "A",
-  "licence_expiry": "2027-01-05", "licence_state": "soon", "licence_days_left": 24}}}
+  "licence_expiry": "2027-01-05", "licence_state": "soon", "licence_days_left": 24,
+  "assigned_equipment": [
+    {"asset": "SCAN-07", "asset_code": "SCAN-07", "asset_name": "Zebra scanner 7",
+     "asset_type": "Delivery scanner", "serial_number": "ZB-99812", "condition": "Good",
+     "held_via": "rider", "vehicle": null, "assigned_since": "2026-12-12 08:10:00.000000"}]}}}
 ```
+
+- `assigned_equipment`: the same rows as `get_my_equipment` (section 17), for
+  the home screen.
 
 - Driving licence fields are read-only in the app (a Delivery Manager keeps
   them up to date in the Command Center).
@@ -880,3 +887,46 @@ Errors: 403 `forbidden` (same body as section 3).
 
 The older `get_my_batches` / `get_batch_detail` stay for the current app but
 are deprecated: use `get_my_runs`. They no longer return Draft runs.
+
+## 17. Equipment: `ledgerctrl.ledgerctrl.api.rider_api.get_my_equipment`
+
+JWT required. No parameters. The delivery equipment the rider has. The app
+can only read it: the store hands equipment out and takes it back in the
+Command Center.
+
+The list includes equipment:
+- assigned to the rider;
+- assigned to the rider's **default vehicle**;
+- assigned to the vehicle of one of the rider's **Assigned or In Progress
+  Delivery Runs**.
+
+Only items currently assigned are listed: nothing Available, Lost or Retired.
+
+**200**
+```json
+{"message": {"success_key": 1, "ok": true, "data": [
+  {"asset": "SCAN-07", "asset_code": "SCAN-07", "asset_name": "Zebra scanner 7",
+   "asset_type": "Delivery scanner", "serial_number": "ZB-99812", "condition": "Good",
+   "held_via": "rider", "vehicle": null, "assigned_since": "2026-12-12 08:10:00.000000"},
+  {"asset": "TROL-02", "asset_code": "TROL-02", "asset_name": "Hand trolley 2",
+   "asset_type": "Hand trolley", "serial_number": null, "condition": "Damaged",
+   "held_via": "vehicle", "vehicle": "KDA 123A", "assigned_since": "2026-12-11 17:45:00.000000"}
+]}}
+```
+
+| Field | Meaning |
+|---|---|
+| `asset` | The asset's ID (same as `asset_code`) |
+| `asset_type` | One of: Hand trolley, Pallet jack, Delivery scanner, Cooler box / insulated bag, Delivery crate, GPS device, Safety equipment, Other |
+| `condition` | `Good` or `Damaged`. A damaged item can be handed out after a dispatcher confirms it. |
+| `held_via` | `rider`: given to the rider. `vehicle`: kept on a vehicle the rider uses; `vehicle` names which one. |
+| `assigned_since` | When it was last assigned or transferred to its current holder (server time) |
+| `serial_number` | `null` when none is recorded |
+
+- The list changes when a dispatcher assigns, transfers or takes back
+  equipment, or when the rider's run or default vehicle changes. Refresh it
+  with the profile.
+- Damage, loss and returns are reported to the store, which records them in
+  the Command Center (there is no rider action for them yet).
+
+Errors: 403 `forbidden` (same body as section 3).
