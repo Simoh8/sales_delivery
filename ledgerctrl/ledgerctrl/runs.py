@@ -110,16 +110,20 @@ def stop_rows(job_names):
 # --- rider and vehicle checks -------------------------------------------------------
 
 
-def check_rider(rider):
-    """The rider exists, is Active and is available for work (not Off duty,
-    On Break or Unavailable; Busy is fine). Returns the Rider Profile row."""
+def check_rider(rider, on=None):
+    """The rider exists, is Active, is available for work (not Off duty,
+    On Break or Unavailable; Busy is fine) and their driving licence hasn't
+    expired by `on` (default today; a run's date for runs; no licence date
+    on file doesn't block). Returns the Rider Profile row."""
+    from ledgerctrl.ledgerctrl import fleet
+
     from ledgerctrl.ledgerctrl.doctype.rider_availability import rider_availability as ra
 
     if not rider:
         frappe.throw(_("Choose a rider"))
     rp = frappe.db.get_value(
         "Rider Profile", rider,
-        ["name", "rider_name", "employment_status", "employee", "default_vehicle", "company"],
+        ["name", "rider_name", "employment_status", "employee", "default_vehicle", "company", "licence_expiry"],
         as_dict=True,
     )
     if not rp:
@@ -131,6 +135,7 @@ def check_rider(rider):
     if avail in ra.NOT_ASSIGNABLE:
         label = "Off duty" if avail == ra.OFFLINE else avail
         frappe.throw(_("{0} is {1} and can't be assigned").format(rp.rider_name or rider, label))
+    fleet.check_date(rp.licence_expiry, on, _("{0}'s driving licence").format(rp.rider_name or rider))
     return rp
 
 
@@ -157,15 +162,19 @@ def vehicle_active_run(vehicle, exclude_run=None):
     )
 
 
-def check_vehicle(vehicle, rider=None, exclude_run=None, for_run=False):
-    """The vehicle can be used: not in Maintenance or Inactive, not assigned
-    to another rider (Fleet Assignment), latest inspection not Failed and,
-    for a run, not on another active run."""
+def check_vehicle(vehicle, rider=None, exclude_run=None, for_run=False, on=None):
+    """The vehicle can be used: not in Maintenance or Inactive, insurance
+    and inspection not expired by `on` (default today), not assigned to
+    another rider (Fleet Assignment), latest inspection not Failed and, for
+    a run, not on another active run."""
+    from ledgerctrl.ledgerctrl import fleet
+
     if not frappe.db.exists("Vehicle", vehicle):
         frappe.throw(_("Vehicle {0} not found").format(vehicle), frappe.DoesNotExistError)
     status = vehicle_status(vehicle)
     if status in VEHICLE_BLOCKED:
         frappe.throw(_("Vehicle {0} is {1} and can't be used").format(vehicle, status))
+    fleet.check_vehicle_expiry(vehicle, on)
     if for_run:
         other = vehicle_active_run(vehicle, exclude_run)
         if other:

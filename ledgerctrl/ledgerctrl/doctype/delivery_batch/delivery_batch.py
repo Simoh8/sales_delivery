@@ -1,6 +1,6 @@
 import frappe
 from frappe.model.document import Document
-from frappe.utils import now_datetime, nowdate
+from frappe.utils import getdate, now_datetime, nowdate
 from frappe import _
 
 from ledgerctrl.ledgerctrl import lifecycle as lc
@@ -267,8 +267,10 @@ class DeliveryBatch(Document):
             frappe.throw(_("Choose a rider before dispatching"))
         if not self.assigned_vehicle:
             frappe.throw(_("Choose a vehicle before dispatching"))
-        runs.check_rider(self.assigned_rider)
-        runs.check_vehicle(self.assigned_vehicle, rider=self.assigned_rider, exclude_run=self.name, for_run=True)
+        # Licence, insurance and inspection must be valid on the run's date too.
+        on = max(getdate(nowdate()), getdate(self.batch_date or nowdate()))
+        runs.check_rider(self.assigned_rider, on=on)
+        runs.check_vehicle(self.assigned_vehicle, rider=self.assigned_rider, exclude_run=self.name, for_run=True, on=on)
 
     def _assign_stops(self, jobs, actor_role, note):
         for name in jobs:

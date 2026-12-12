@@ -26,7 +26,9 @@
   "deliver_to_customer_by_default",
   "column_break_delivery_notes",
   "delivery_charge_item",
-  "default_delivery_fee"
+  "default_delivery_fee",
+  "section_break_fleet",
+  "expiry_warning_days"
  ],
  "fields": [
   {
@@ -164,10 +166,23 @@
    "fieldname": "default_delivery_fee",
    "fieldtype": "Currency",
    "label": "Default delivery fee"
+  },
+  {
+   "fieldname": "section_break_fleet",
+   "fieldtype": "Section Break",
+   "label": "Drivers and Vehicles"
+  },
+  {
+   "fieldname": "expiry_warning_days",
+   "fieldtype": "Int",
+   "label": "Expiry warning (days)",
+   "default": "30",
+   "non_negative": 1,
+   "description": "Show an amber badge when a driving licence, vehicle insurance or inspection expires within this many days."
   }
  ],
  "issingle": 1,
- "modified": "2026-12-11 11:12:17.249164",
+ "modified": "2026-12-12 09:00:00.000000",
  "modified_by": "Administrator",
  "module": "Ledgerctrl",
  "name": "Delivery Settings",

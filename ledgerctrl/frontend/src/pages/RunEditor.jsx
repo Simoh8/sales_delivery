@@ -12,6 +12,16 @@ import { RunSummary, NoAddressBadge, useCandidateFilters, CandidateRow } from '.
 import { ArrowUp, ArrowDown, X, GripVertical, ArrowLeft } from 'lucide-react'
 import { isValidLatLng } from '../lib/geo'
 
+// " — insurance expired" / " — inspection expires in 5 days" for the vehicle dropdown.
+function vehicleExpiryNote(v) {
+  for (const [key, what] of [['insurance', 'insurance'], ['inspection', 'inspection']]) {
+    const e = v[key]
+    if (e?.state === 'expired') return ` — ${what} expired`
+    if (e?.state === 'soon') return ` — ${what} expires in ${e.days} day${e.days === 1 ? '' : 's'}`
+  }
+  return ''
+}
+
 export default function RunEditor() {
   const { name } = useParams() // editing a Draft when set
   const [searchParams] = useSearchParams()
@@ -144,6 +154,7 @@ export default function RunEditor() {
                 {v.license_plate || v.vehicle}{v.vehicle_type ? ` · ${v.vehicle_type}` : ''}
                 {v.capacity_kg ? ` · ${fmtNum(v.capacity_kg)} kg` : ' · no capacity set'}
                 {v.on_run ? ` — on run ${v.on_run}` : v.status !== 'Available' ? ` — ${v.status.toLowerCase()}` : ''}
+                {vehicleExpiryNote(v)}
               </option>
             ))}
           </select>

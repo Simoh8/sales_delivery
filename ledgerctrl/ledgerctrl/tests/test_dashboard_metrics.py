@@ -93,11 +93,16 @@ class TestDashboardMetrics(IntegrationTestCase):
                               "batch_date": nowdate(), "company": self.company,
                               "jobs": [{"delivery_job": run_job.name}]}).insert(ignore_permissions=True)
         frappe.db.set_value("Delivery Batch", run.name, "batch_status", lc.RUN_ASSIGNED)
+        draft_job = self._job(scheduled=add_days(nowdate(), 2))         # pending, not today, in a Draft run
+        frappe.get_doc({"doctype": "Delivery Batch", "batch_id": f"DRAFT-{self.tag}", "batch_date": nowdate(),
+                        "company": self.company, "jobs": [{"delivery_job": draft_job.name}]}).insert(ignore_permissions=True)
 
         after = metrics()["metrics"]
         delta = lambda k: after[k] - before[k]
         self.assertEqual(delta("deliveries_today"), 4)   # pending, delivered, failed, flagged
-        self.assertEqual(delta("pending_dispatch"), 3)
+        # Only jobs in no run; the Draft run's job is counted separately.
+        self.assertEqual(delta("pending_dispatch"), 2)
+        self.assertEqual(delta("pending_in_draft_runs"), 1)
         self.assertEqual(delta("delivered_today"), 1)
         self.assertEqual(delta("failed_today"), 1)
         self.assertEqual(delta("dn_cancelled"), 1)

@@ -95,7 +95,8 @@ export default function CommandCenter() {
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-9">
           <KpiCard label="Deliveries today" value={m.deliveries_today ?? '—'} hint="scheduled for today" />
           <KpiCard
-            label="Pending dispatch" value={m.pending_dispatch ?? '—'} hint="needs a rider (incl. draft runs)"
+            label="Pending dispatch" value={m.pending_dispatch ?? '—'}
+            hint={m.pending_in_draft_runs ? `needs a rider · in draft runs: ${m.pending_in_draft_runs}` : 'needs a rider'}
             tone={m.pending_dispatch > 0 ? 'warning' : undefined} onClick={() => navigate('/deliveries?tab=pending')}
           />
           <KpiCard label="Active runs" value={m.active_runs ?? '—'} hint="assigned or in progress" />

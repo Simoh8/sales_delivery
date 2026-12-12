@@ -6,8 +6,9 @@ import RiderSnapshot from '../components/snapshots/RiderSnapshot'
 import { fmtDate, initials } from '../lib/format'
 import { availabilityColor } from '../lib/status'
 import { LayoutGrid, Rows3, Search } from 'lucide-react'
+import { ExpiryBadge, expiryOf, RiderForm, useFleetOptions } from '../components/fleet'
 
-const FIELDS = 'name,rider_name,employee,mobile_number,employment_status,default_vehicle,company,verification_status,joining_date'
+const FIELDS = 'name,rider_name,employee,mobile_number,employment_status,default_vehicle,company,verification_status,joining_date,licence_expiry'
 const PAGE_SIZE = 24
 
 export default function Riders() {
@@ -21,6 +22,8 @@ export default function Riders() {
   const [status, setStatus] = useState('Active')
   const [q, setQ] = useState('')
   const [snap, setSnap] = useState(null)
+  const [adding, setAdding] = useState(false)
+  const fleetOpts = useFleetOptions()
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -57,6 +60,9 @@ export default function Riders() {
             <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search riders…"
               className="h-8 w-48 rounded-md border border-slate-200 pl-7 pr-2 text-xs outline-none focus:border-sky-400" />
           </div>
+          {fleetOpts?.can_edit && (
+            <button onClick={() => setAdding(true)} className="h-8 rounded-md bg-slate-900 px-3 text-xs font-medium text-white hover:bg-slate-700">Add rider</button>
+          )}
           <Select value={status} onChange={setStatus}
             options={['Active', 'Inactive', 'Suspended', 'On Leave']} placeholder="Status" className="w-32" />
           <div className="flex overflow-hidden rounded-md border border-slate-200">
@@ -83,7 +89,10 @@ export default function Riders() {
               { key: 'mobile_number', label: 'Mobile' },
               { key: 'default_vehicle', label: 'Vehicle' },
               { key: 'employment_status', label: 'Status', render: r => <Badge className={r.employment_status === 'Active' ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-slate-200 bg-slate-50 text-slate-500'}>{r.employment_status}</Badge> },
-              { key: 'verification_status', label: 'Verification' },
+              { key: 'licence_expiry', label: 'Licence', render: r => {
+                const e = expiryOf(r.licence_expiry, fleetOpts?.warning_days)
+                return e.state === 'ok' ? <span className="text-xs text-slate-500">{fmtDate(r.licence_expiry)}</span> : <ExpiryBadge what="Licence" e={e} />
+              } },
               { key: 'joining_date', label: 'Joined', render: r => fmtDate(r.joining_date) },
             ]}
             rows={rows}
@@ -110,6 +119,7 @@ export default function Riders() {
                         <Badge className={r.employment_status === 'Active' ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-slate-200 bg-slate-50 text-slate-500'}>{r.employment_status}</Badge>
                         {r.default_vehicle && <Badge className="border-slate-200 bg-slate-50 text-slate-600">{r.default_vehicle}</Badge>}
                       </div>
+                      <div className="mt-1"><ExpiryBadge what="Licence" e={expiryOf(r.licence_expiry, fleetOpts?.warning_days)} /></div>
                     </div>
                   </button>
                 ))}
@@ -127,7 +137,8 @@ export default function Riders() {
         )}
       </div>
 
-      {snap && <RiderSnapshot open riderName={snap} onClose={() => setSnap(null)} />}
+      {snap && <RiderSnapshot open riderName={snap} onClose={() => { setSnap(null); load() }} />}
+      {adding && <RiderForm options={fleetOpts} onClose={() => setAdding(false)} onDone={() => { setAdding(false); load() }} />}
     </div>
   )
 }

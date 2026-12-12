@@ -156,6 +156,28 @@ A dispatcher groups Pending Dispatch deliveries into one run for one rider and o
 - **Rider app:** `rider_api.get_my_runs`; `get_my_deliveries` returns `stop_sequence` and lists run stops in order. Draft runs are never shown to riders.
 - **Delivery Trip** (ERPNext) stays frozen: runs never create or link one.
 
+### Riders and vehicles (Feature G)
+
+PRD module 3 (Delivery Driver = Rider Profile) and module 4 (Vehicle = ERPNext Vehicle, plus custom fields).
+
+- **Registering and editing:** Delivery Managers and System Managers do this from the Command Center (`api/fleet_api.py`).
+  - **Add rider** creates the User (Delivery Rider role), the Employee and the Rider Profile in one transaction. It refuses an email that already has a User or an Employee link.
+  - **Login:** a welcome email with a set-password link; or, in developer mode with no outgoing email account, a temporary password shown once.
+  - **Profile photo:** `Employee.image`, stored as a private file attached to the Rider Profile.
+- **Rider fields:** licence number, class and expiry; National ID is `identification_number`.
+- **Vehicle fields:**
+  - standard ERPNext fields: registration = `license_plate` (also the record's name), make, model, odometer = `last_odometer`, fuel type, insurance company, policy number, insurance expiry = `end_date`;
+  - our custom fields: `vehicle_type` (Bicycle, Motorcycle, Car, Van, Pickup, Truck, Lorry, Other), `custom_capacity_kg`, `custom_capacity_m3` (stored only), `custom_inspection_expiry` and `custom_vehicle_status`;
+  - fuel type and fuel unit are optional (bicycles).
+- **Expiry:** an expired driving licence, vehicle insurance or inspection blocks single assignment, reassign, run dispatch and adding to a run. For runs, it's checked against the run's date. Expiry within Delivery Settings `expiry_warning_days` (default 30) shows an amber badge; no date on file shows a grey badge and never blocks.
+- **Rider status:** only Active riders can be assigned. Leaving Active (Inactive, Suspended, On Leave):
+  - is refused while the rider holds goods;
+  - unassigns their Assigned and Accepted jobs through the lifecycle (run stops leave their runs);
+  - sets them Off duty;
+  - Inactive also disables their login (re-enabled when they're Active again). Suspended and On Leave keep the login, but the rider API refuses them.
+- **Vehicle status:** Available, Maintenance or Inactive, set by hand. Assigned is set only by Delivery Runs. The status can't be changed by hand while the vehicle is on an Assigned or In Progress run.
+- **Permissions:** Rider Profile is read-only for Delivery Riders, Dispatchers and Supervisors.
+
 ### Delivery Settings in the Command Center
 
 The Settings page shows only the MVP settings, grouped as follows:

@@ -10,6 +10,8 @@ import { services } from '../../lib/services'
 import { isValidLatLng, applyDefaultView } from '../../lib/geo'
 import { useAuth } from '../../context/AuthContext'
 import { useNavigate } from 'react-router-dom'
+import PrivateImage from '../PrivateImage'
+import { ExpiryBadge, EditRider, useFleetOptions } from '../fleet'
 import {
   fmtDate, fmtDateTime, fmtRelative, fmtMoney, fmtNum, fmtDuration, initials, todayStr, daysAgo,
 } from '../../lib/format'
@@ -43,6 +45,9 @@ export default function RiderSnapshot({ open, riderName, liveRider, onClose, onE
   const [timeline, setTimeline] = useState([])
   const [histStart, setHistStart] = useState(0)
   const [assignOpen, setAssignOpen] = useState(false)
+  const [editOpen, setEditOpen] = useState(false)
+  const [reloadKey, setReloadKey] = useState(0)
+  const fleetOpts = useFleetOptions()
 
   const canManage = hasRole('Delivery Manager', 'Delivery Dispatcher', 'Delivery Supervisor', 'System Manager', 'Fleet Manager')
 
@@ -56,7 +61,7 @@ export default function RiderSnapshot({ open, riderName, liveRider, onClose, onE
       .finally(() => setLoading(false))
     services.riderTimeline(riderName, 60).then(r => setTimeline(r.timeline || [])).catch(() => {})
     services.riderHistory(riderName, 0, 15).then(r => setHistory({ data: r.data || [], total: r.total || 0 })).catch(() => {})
-  }, [open, riderName])
+  }, [open, riderName, reloadKey])
 
   const [frm, to] = periodRange(period)
   useEffect(() => {
@@ -88,9 +93,13 @@ export default function RiderSnapshot({ open, riderName, liveRider, onClose, onE
           {/* header */}
           <div className="border-b border-slate-200 bg-slate-50/60 px-5 py-4">
             <div className="flex items-start gap-4">
-              <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-slate-900 text-lg font-bold text-white">
-                {initials(rider.rider_name || rider.employee || '?')}
-              </div>
+              {snap.fleet?.photo ? (
+                <PrivateImage url={snap.fleet.photo} alt={rider.rider_name} className="h-14 w-14 shrink-0 rounded-full object-cover" />
+              ) : (
+                <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-slate-900 text-lg font-bold text-white">
+                  {initials(rider.rider_name || rider.employee || '?')}
+                </div>
+              )}
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="text-lg font-bold text-slate-900">{rider.rider_name || rider.employee}</h2>
@@ -98,9 +107,13 @@ export default function RiderSnapshot({ open, riderName, liveRider, onClose, onE
                     {live ? availabilityLabel(live.availability_status) : rider.employment_status}
                   </Badge>
                   {live?.stale && <Badge className="border-orange-200 bg-orange-50 text-orange-600">Stale GPS</Badge>}
+                  {snap.fleet && snap.fleet.status !== 'Active' && <Badge className="border-rose-200 bg-rose-50 text-rose-700">{snap.fleet.status}</Badge>}
+                  <ExpiryBadge what="Licence" e={snap.fleet?.licence} />
                 </div>
                 <div className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-slate-500">
                   <span>ID: {rider.name}</span>
+                  {snap.fleet?.licence_number && <span>Licence: {snap.fleet.licence_number}{snap.fleet.licence_class ? ` (class ${snap.fleet.licence_class})` : ''}</span>}
+                  {snap.fleet?.national_id && <span>National ID: {snap.fleet.national_id}</span>}
                   {rider.employee && <span>Employee: {rider.employee_name || rider.employee}</span>}
                   {rider.mobile_number && <span className="flex items-center gap-1"><Phone size={11} />{rider.mobile_number}</span>}
                   {snap.vehicle?.license_plate && (
@@ -114,6 +127,9 @@ export default function RiderSnapshot({ open, riderName, liveRider, onClose, onE
                 </div>
               </div>
               <div className="flex shrink-0 flex-wrap gap-1.5">
+                {snap.fleet?.can_edit && (
+                  <button onClick={() => setEditOpen(true)} className="rounded-md border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">Edit</button>
+                )}
                 {canManage && (
                   <button onClick={() => { setAssignOpen(true) }} className="rounded-md bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-slate-700">Assign delivery</button>
                 )}
@@ -547,6 +563,10 @@ function AssignDialog({ rider, riderName, onClose }) {
           </button>
         </div>
       </div>
+      {editOpen && (
+        <EditRider riderName={riderName} options={fleetOpts} onClose={() => setEditOpen(false)}
+          onDone={() => { setEditOpen(false); setReloadKey(k => k + 1) }} />
+      )}
     </Modal>
   )
 }

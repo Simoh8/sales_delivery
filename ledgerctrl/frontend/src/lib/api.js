@@ -187,6 +187,14 @@ export const M = {
   doctypeFields: 'ledgerctrl.ledgerctrl.api.command_center_api.get_doctype_fields',
   listDoctype: 'ledgerctrl.ledgerctrl.api.command_center_api.list_doctype',
   filterOptions: 'ledgerctrl.ledgerctrl.api.command_center_api.get_filter_options',
+  // Riders and vehicles (Feature G)
+  fleetOptions: 'ledgerctrl.ledgerctrl.api.fleet_api.get_fleet_form_options',
+  riderDetails: 'ledgerctrl.ledgerctrl.api.fleet_api.get_rider_details',
+  vehicleDetails: 'ledgerctrl.ledgerctrl.api.fleet_api.get_vehicle_details',
+  createRider: 'ledgerctrl.ledgerctrl.api.fleet_api.create_rider',
+  updateRider: 'ledgerctrl.ledgerctrl.api.fleet_api.update_rider',
+  createVehicle: 'ledgerctrl.ledgerctrl.api.fleet_api.create_vehicle',
+  updateVehicle: 'ledgerctrl.ledgerctrl.api.fleet_api.update_vehicle',
   // Delivery Runs (DocType: Delivery Batch)
   getRun: 'ledgerctrl.ledgerctrl.api.runs_api.get_run',
   previewRun: 'ledgerctrl.ledgerctrl.api.runs_api.preview_run',

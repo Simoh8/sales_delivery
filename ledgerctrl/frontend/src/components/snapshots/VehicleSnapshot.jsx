@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { ExpiryBadge, EditVehicle, useFleetOptions } from '../fleet'
 import { Modal, Badge, Spinner, EmptyState, SectionTitle, Field, KpiCard } from '../ui'
 import { services } from '../../lib/services'
 import {
@@ -8,6 +9,9 @@ import { Truck, MapPin, Wrench, Fuel, ClipboardCheck } from 'lucide-react'
 
 export default function VehicleSnapshot({ open, vehicleName, onClose }) {
   const [snap, setSnap] = useState(null)
+  const [editOpen, setEditOpen] = useState(false)
+  const [reloadKey, setReloadKey] = useState(0)
+  const fleetOpts = useFleetOptions()
   const [perf, setPerf] = useState(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
@@ -20,7 +24,7 @@ export default function VehicleSnapshot({ open, vehicleName, onClose }) {
       .catch(e => setError(e))
       .finally(() => setLoading(false))
     services.vehiclePerformance(vehicleName).then(setPerf).catch(() => setPerf(null))
-  }, [open, vehicleName])
+  }, [open, vehicleName, reloadKey])
 
   const v = snap?.vehicle
   const s = snap?.stats_30d
@@ -42,6 +46,11 @@ export default function VehicleSnapshot({ open, vehicleName, onClose }) {
                     <h2 className="font-mono text-base font-bold text-slate-900">{v.license_plate || v.name}</h2>
                     <Badge className="border-slate-200 bg-slate-50 text-slate-600">{v.vehicle_type}</Badge>
                     {snap.active_job && <Badge className="border-sky-200 bg-sky-50 text-sky-700">On delivery</Badge>}
+                    {snap.fleet?.status && snap.fleet.status !== 'Available' && <Badge className={snap.fleet.status === 'Assigned' ? 'border-sky-200 bg-sky-50 text-sky-700' : 'border-amber-200 bg-amber-50 text-amber-800'}>{snap.fleet.status}{snap.fleet.on_run ? ` · run ${snap.fleet.on_run}` : ''}</Badge>}
+                  </div>
+                  <div className="mt-1 flex flex-wrap gap-1">
+                    <ExpiryBadge what="Insurance" e={snap.fleet?.insurance} showOk />
+                    <ExpiryBadge what="Inspection" e={snap.fleet?.inspection} showOk />
                   </div>
                   <div className="mt-0.5 text-xs text-slate-500">
                     {[v.make, v.model].filter(Boolean).join(' ') || v.name}
@@ -49,6 +58,9 @@ export default function VehicleSnapshot({ open, vehicleName, onClose }) {
                   </div>
                 </div>
               </div>
+              {snap.fleet?.can_edit && (
+                <button onClick={() => setEditOpen(true)} className="rounded-md border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">Edit</button>
+              )}
             </div>
           </div>
 
@@ -73,6 +85,8 @@ export default function VehicleSnapshot({ open, vehicleName, onClose }) {
                     <Field label="Type">{v.vehicle_type || '—'}</Field>
                     <Field label="Make / Model">{[v.make, v.model].filter(Boolean).join(' ') || '—'}</Field>
                     <Field label="Fuel type">{v.fuel_type || '—'}</Field>
+                    <Field label="Capacity">{[snap.fleet?.custom_capacity_kg ? `${fmtNum(snap.fleet.custom_capacity_kg)} kg` : null, snap.fleet?.custom_capacity_m3 ? `${fmtNum(snap.fleet.custom_capacity_m3, 1)} m³` : null].filter(Boolean).join(' · ') || '—'}</Field>
+                    <Field label="Insurer / policy">{[snap.fleet?.insurance_company, snap.fleet?.policy_no].filter(Boolean).join(' · ') || '—'}</Field>
                     <Field label="Chassis no">{v.chassis_no || '—'}</Field>
                     <Field label="Value">{fmtMoney(v.vehicle_value)}</Field>
                     <Field label="Acquired">{fmtDate(v.acquisition_date)}</Field>
@@ -156,6 +170,10 @@ export default function VehicleSnapshot({ open, vehicleName, onClose }) {
           </div>
         </div>
       ) : null}
+      {editOpen && (
+        <EditVehicle vehicleName={vehicleName} options={fleetOpts} onClose={() => setEditOpen(false)}
+          onDone={() => { setEditOpen(false); setReloadKey(k => k + 1) }} />
+      )}
     </Modal>
   )
 }

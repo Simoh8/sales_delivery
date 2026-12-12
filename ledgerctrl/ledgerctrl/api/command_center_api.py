@@ -16,6 +16,7 @@ from ledgerctrl.ledgerctrl.api.decorators import jwt_required, role_required
 from ledgerctrl.ledgerctrl.api import analytics_api
 from ledgerctrl.ledgerctrl import lifecycle as lc
 from ledgerctrl.ledgerctrl import runs
+from ledgerctrl.ledgerctrl import fleet
 from ledgerctrl.ledgerctrl.doctype.rider_availability import rider_availability as ra
 from ledgerctrl.ledgerctrl.doctype.delivery_otp import delivery_otp as otp_lib
 
@@ -664,7 +665,10 @@ def get_dashboard_metrics(company=None):
         "date": str(today),
         "metrics": {
             "deliveries_today": jobs(scheduled_date=today, status=["!=", lc.CANCELLED]),
-            "pending_dispatch": jobs(status=lc.PENDING_DISPATCH),
+            # Waiting for dispatch and not in any run (the Delivery Jobs
+            # "Pending dispatch" tab); jobs reserved in Draft runs are separate.
+            "pending_dispatch": jobs(status=lc.PENDING_DISPATCH, delivery_batch=["is", "not set"]),
+            "pending_in_draft_runs": _pending_in_draft_runs(company),
             "active_runs": frappe.db.count("Delivery Batch", dict(
                 jf, batch_status=["in", [lc.RUN_ASSIGNED, lc.RUN_IN_PROGRESS]])),
             "delivered_today": delivered_since(today),
@@ -687,6 +691,15 @@ def get_dashboard_metrics(company=None):
     }
 
 
+def _pending_in_draft_runs(company=None):
+    return frappe.db.sql(
+        """SELECT COUNT(*) FROM `tabDelivery Job` j JOIN `tabDelivery Batch` b ON b.name = j.delivery_batch
+           WHERE j.status = %(pending)s AND b.batch_status = %(draft)s
+             AND (%(company)s = '' OR j.company = %(company)s)""",
+        {"pending": lc.PENDING_DISPATCH, "draft": lc.RUN_DRAFT, "company": company or ""},
+    )[0][0]
+
+
 # ---------------------------------------------------------------------------
 # Delivery Settings (Command Center Settings page)
 # ---------------------------------------------------------------------------
@@ -706,6 +719,7 @@ DELIVERY_SETTINGS_FIELDS = {
     "default_delivery_fee": "amount",
     "store_latitude": "latitude",
     "store_longitude": "longitude",
+    "expiry_warning_days": "days",
 }
 _TRUE, _FALSE = {"1", "true", "yes", "on"}, {"0", "false", "no", "off", ""}
 
@@ -717,6 +731,7 @@ def _settings_payload():
         if kind == "check":
             values[f] = 1 if values[f] else 0
     values["default_delivery_fee"] = float(values["default_delivery_fee"] or 0)
+    values["expiry_warning_days"] = fleet.warning_days()
     if not _valid_latlng(doc.store_latitude, doc.store_longitude):
         values["store_latitude"] = values["store_longitude"] = None  # 0, 0 = not set
     values["delivery_charge_item"] = values["delivery_charge_item"] or None
@@ -769,6 +784,15 @@ def _clean_settings(values, current):
             if amount < 0:
                 errors.append(_("The default delivery fee can't be negative"))
             clean[field] = amount
+        elif kind == "days":
+            try:
+                days = int(value)
+            except (TypeError, ValueError):
+                errors.append(_("The expiry warning must be a whole number of days"))
+                continue
+            if not 0 <= days <= 365:
+                errors.append(_("The expiry warning must be between 0 and 365 days"))
+            clean[field] = days
         elif kind == "item":
             clean[field] = (str(value).strip() or None) if value is not None else None
 
@@ -878,10 +902,11 @@ def _rider_rows(only=None):
     riders = frappe.get_all(
         "Rider Profile",
         filters=filters,
-        fields=["name", "rider_name", "employee", "default_vehicle", "company"],
+        fields=["name", "rider_name", "employee", "default_vehicle", "company", "licence_expiry"],
     )
     avail_map = _latest_availability()
     gps_by_employee = _latest_gps_for_riders()
+    warn = fleet.warning_days()
     # Includes Failed: the rider still holds those goods.
     jobs_by_rider = _rider_jobs_map(riders)
     # Mirrors DeliveryJob._apply_assignment's one-active-job rule.
@@ -933,6 +958,8 @@ def _rider_rows(only=None):
             "last_updated": _str_or_none(a.get("last_updated")),
             "last_seen": _str_or_none(seen),
             "stale": stale,
+            # {state: expired | soon | ok | missing, date, days}; expired can't be assigned.
+            "licence": fleet.expiry_state(r.licence_expiry, warn=warn),
         })
     return out
 
@@ -1079,6 +1106,7 @@ def get_rider_snapshot(rider):
 
     return {
         "success_key": 1,
+        "fleet": fleet.rider_details(rider),
         "rider": {
             "name": profile.name,
             "rider_name": profile.rider_name or employee_name,
@@ -1413,6 +1441,7 @@ def get_vehicle_snapshot(vehicle):
 
     return {
         "success_key": 1,
+        "fleet": fleet.vehicle_details(vehicle),
         "vehicle": {k: _s(v) for k, v in (veh or {}).items()},
         "assignment": {k: _s(v) for k, v in (assignment or {}).items()} or None,
         "assigned_rider_name": rider_name,

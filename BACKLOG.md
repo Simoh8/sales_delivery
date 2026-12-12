@@ -31,7 +31,6 @@ These pages are still in the Command Center menu (see `SCOPE.md`) but show widge
 - **Delivery Exceptions list:** Zone column (`pages/pageConfigs.jsx:103`).
 - **Delivery snapshot:** SLA badge and Zone (`components/snapshots/DeliverySnapshot.jsx:58`, `:64`); Stops section, built from the frozen Delivery Job Stop (`:210-220`).
 - **Rider snapshot:** Earnings tab and its data load (`components/snapshots/RiderSnapshot.jsx:64`, `:132`, `:144`); "no zone" text in the job list (`:212`).
-- **Vehicles page:** Fuel column (`pages/Fleet.jsx:70`).
 - **Vehicle snapshot:** fuel cost, fuel efficiency, maintenance cost, cost/delivery KPIs (`components/snapshots/VehicleSnapshot.jsx:60-64`); fuel type (`:75`); latest inspection panel (`:115-122`).
 - **Reports pages** (`pages/Reports.jsx`):
   - Delivery Reports: Delivery SLA Report (`:11`), Delivery Expense Report (`:14`), Delivery Profitability Report (`:15`), Delivery Zone Performance Report (`:16`).

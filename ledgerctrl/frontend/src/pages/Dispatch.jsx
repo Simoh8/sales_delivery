@@ -12,6 +12,7 @@ import { sortRiderOptions, riderOptionLabel } from '../lib/riders'
 import { Bike, Package, CheckCircle2, RefreshCw, AlertTriangle, Layers } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { useConfirmedAction, NoAddressBadge } from '../components/runs'
+import { ExpiryBadge } from '../components/fleet'
 
 // Availability is what the rider or a dispatcher set (Busy comes from the
 // lifecycle). How long ago the rider was last seen is shown separately and
@@ -294,6 +295,7 @@ function RiderRow({ r, saving, onSet }) {
             )}
           </div>
           <div className="truncate text-[10px] text-slate-400">{r.license_plate || r.vehicle_type || ''}</div>
+          {(r.licence?.state === 'expired' || r.licence?.state === 'soon') && <div className="mt-0.5"><ExpiryBadge what="Licence" e={r.licence} /></div>}
         </div>
         {!onDelivery && (
           // Availability, not job state: Assigned/Accepted jobs never block changing it.

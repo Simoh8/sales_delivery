@@ -18,6 +18,7 @@ from frappe.utils import cint, flt, getdate, nowdate
 
 from ledgerctrl.ledgerctrl import lifecycle as lc
 from ledgerctrl.ledgerctrl import runs
+from ledgerctrl.ledgerctrl import fleet
 from ledgerctrl.ledgerctrl.api import command_center_api as cc
 from ledgerctrl.ledgerctrl.api.decorators import jwt_required, role_required
 
@@ -180,16 +181,21 @@ def get_run_options(run=None):
     status, capacity and the active run they're on."""
     cc._manager_guard()
     meta = frappe.get_meta("Vehicle")
-    fields = ["name", "license_plate"] + [f for f in ("vehicle_type", "custom_capacity_kg", "custom_vehicle_status")
-                                          if meta.has_field(f)]
+    fields = ["name", "license_plate", "end_date"] + [
+        f for f in ("vehicle_type", "custom_capacity_kg", "custom_vehicle_status", "custom_inspection_expiry")
+        if meta.has_field(f)]
+    warn = fleet.warning_days()
     vehicles = []
     for v in frappe.get_all("Vehicle", fields=fields, order_by="name asc"):
         status = v.get("custom_vehicle_status") or runs.VEHICLE_AVAILABLE
         on_run = runs.vehicle_active_run(v.name, exclude_run=run)
+        expiry = fleet.vehicle_expiries(v, warn=warn)
+        expired = any(e["state"] == fleet.EXPIRED for e in expiry.values())
         vehicles.append({
             "vehicle": v.name, "license_plate": v.license_plate, "vehicle_type": v.get("vehicle_type"),
             "capacity_kg": flt(v.get("custom_capacity_kg")) or None, "status": status, "on_run": on_run,
-            "eligible": status not in runs.VEHICLE_BLOCKED and not on_run,
+            **expiry,  # insurance, inspection: {state, date, days}
+            "eligible": status not in runs.VEHICLE_BLOCKED and not on_run and not expired,
         })
     return {"success_key": 1, "riders": cc._rider_rows(), "vehicles": vehicles}
 

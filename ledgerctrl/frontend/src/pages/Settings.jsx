@@ -26,13 +26,14 @@ const GROUPS = [
     ],
   },
 ]
-const EDITABLE = ['auto_create_delivery_jobs', 'deliver_to_customer_by_default', 'allow_multiple_active_deliveries',
+const EDITABLE = ['expiry_warning_days', 'auto_create_delivery_jobs', 'deliver_to_customer_by_default', 'allow_multiple_active_deliveries',
   'require_otp', 'require_photograph', 'require_signature', 'delivery_charge_item', 'default_delivery_fee',
   'store_latitude', 'store_longitude']
 
 const norm = (k, v) => {
   if (k === 'store_latitude' || k === 'store_longitude' || k === 'default_delivery_fee') return v === '' || v == null ? null : Number(v)
   if (k === 'delivery_charge_item') return v || null
+  if (k === 'expiry_warning_days') return v === '' || v == null ? null : Number(v)
   return v ? 1 : 0
 }
 
@@ -126,6 +127,14 @@ export default function Settings() {
             <input type="number" min="0" step="0.01" value={form.default_delivery_fee} disabled={!edit}
               onChange={e => set('default_delivery_fee', e.target.value)}
               className="h-8 w-40 rounded-md border border-slate-200 px-2 text-xs disabled:bg-slate-50" />
+          </Labeled>
+        </Group>
+
+        <Group title="Drivers and vehicles">
+          <Labeled label="Expiry warning (days)" hint="Amber badge when a driving licence, vehicle insurance or inspection expires within this many days. Expired ones can't be assigned.">
+            <input type="number" min="0" max="365" value={form.expiry_warning_days ?? ''} disabled={!edit}
+              onChange={e => set('expiry_warning_days', e.target.value)}
+              className="h-8 w-24 rounded-md border border-slate-200 px-2 text-xs disabled:bg-slate-50" />
           </Labeled>
         </Group>
 

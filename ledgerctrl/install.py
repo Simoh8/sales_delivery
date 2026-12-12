@@ -7,6 +7,7 @@ def after_install():
     create_delivery_note_otp_fields()
     create_delivery_note_delivery_fields()
     create_vehicle_run_fields()
+    create_fleet_registration_fields()
     create_roles()
 
 
@@ -85,9 +86,17 @@ def create_delivery_note_delivery_fields():
     frappe.clear_cache(doctype="Delivery Note")
 
 
+VEHICLE_TYPES = ["Bicycle", "Motorcycle", "Car", "Van", "Pickup", "Truck", "Lorry", "Other"]
+
+
 def create_vehicle_type_field():
-    """Add a vehicle_type select to ERPNext Vehicle (v15 lacks it)."""
-    if frappe.db.exists("Custom Field", {"dt": "Vehicle", "fieldname": "vehicle_type"}):
+    """A vehicle_type select on ERPNext Vehicle (it has none). Options follow
+    the PRD (Feature G); "Other" stays for existing records."""
+    name = frappe.db.get_value("Custom Field", {"dt": "Vehicle", "fieldname": "vehicle_type"})
+    options = "\n".join(VEHICLE_TYPES)
+    if name:
+        frappe.db.set_value("Custom Field", name, "options", options)
+        frappe.clear_cache(doctype="Vehicle")
         return
     frappe.get_doc(
         {
@@ -96,7 +105,7 @@ def create_vehicle_type_field():
             "fieldname": "vehicle_type",
             "label": "Vehicle Type",
             "fieldtype": "Select",
-            "options": "Motorcycle\nPickup\nVan\nTruck\nOther",
+            "options": options,
             "insert_after": "model",
         }
     ).insert(ignore_permissions=True)
@@ -128,6 +137,45 @@ def create_vehicle_run_fields():
             doc.save(ignore_permissions=True)
         else:
             frappe.get_doc({"doctype": "Custom Field", "dt": "Vehicle", **spec}).insert(ignore_permissions=True)
+    frappe.clear_cache(doctype="Vehicle")
+
+
+FLEET_VEHICLE_FIELDS = [
+    {
+        "fieldname": "custom_capacity_m3", "label": "Capacity (m³)", "fieldtype": "Float",
+        "insert_after": "custom_vehicle_status", "non_negative": 1,
+        "description": "Stored for reference; runs check weight only for now.",
+    },
+    {
+        "fieldname": "custom_inspection_expiry", "label": "Inspection Expiry", "fieldtype": "Date",
+        "insert_after": "end_date",
+        "description": "A vehicle with an expired inspection or insurance (End Date) can't be assigned or dispatched.",
+    },
+]
+
+
+def create_fleet_registration_fields():
+    """Feature G: vehicle volume and inspection expiry, PRD vehicle types,
+    and fuel type / fuel UOM optional (bicycles have neither)."""
+    from frappe.custom.doctype.property_setter.property_setter import make_property_setter
+
+    create_vehicle_type_field()
+    for spec in FLEET_VEHICLE_FIELDS:
+        name = frappe.db.get_value("Custom Field", {"dt": "Vehicle", "fieldname": spec["fieldname"]})
+        if name:
+            doc = frappe.get_doc("Custom Field", name)
+            doc.update(spec)
+            doc.save(ignore_permissions=True)
+        else:
+            frappe.get_doc({"doctype": "Custom Field", "dt": "Vehicle", **spec}).insert(ignore_permissions=True)
+    for fieldname in ("fuel_type", "uom"):
+        make_property_setter("Vehicle", fieldname, "reqd", 0, "Check", validate_fields_for_doctype=False)
+    # A blank first option, so an empty fuel type stays empty instead of
+    # defaulting to the first one (Petrol).
+    std = frappe.get_meta("Vehicle", cached=False).get_field("fuel_type").options or ""
+    options = [o for o in std.split("\n") if o]
+    make_property_setter("Vehicle", "fuel_type", "options", "\n" + "\n".join(options), "Text",
+                         validate_fields_for_doctype=False)
     frappe.clear_cache(doctype="Vehicle")
 
 

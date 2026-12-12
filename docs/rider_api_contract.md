@@ -188,8 +188,23 @@ JWT required. No parameters.
   "name": "RP-2026-00002", "rider_name": "Rider A", "employee": "HR-EMP-00002",
   "mobile_number": "+254700000001", "employment_status": "Active",
   "verification_status": "Verified", "default_vehicle": "KDA 123A",
-  "operating_zones": ["Westlands"]}}}
+  "operating_zones": ["Westlands"],
+  "licence_number": "DL-123456", "licence_class": "A",
+  "licence_expiry": "2027-01-05", "licence_state": "soon", "licence_days_left": 24}}}
 ```
+
+- Driving licence fields are read-only in the app (a Delivery Manager keeps
+  them up to date in the Command Center).
+- `licence_state`:
+  - `ok`;
+  - `soon`: expires within the warning period set in Delivery Settings (default 30 days);
+  - `expired`;
+  - `missing`: no expiry date on file.
+- `licence_days_left` is the number of days until `licence_expiry`, negative
+  once it has passed, or `null` when it's `missing`.
+- **A rider with an expired licence isn't given new deliveries**: the
+  dispatcher can't assign them or put them on a run. Jobs the rider already has
+  aren't affected. Show a warning when the state is `soon` or `expired`.
 **403**, when the user has no active Rider Profile:
 ```json
 {"message": {"ok": false, "error": "forbidden", "message": "No active Rider Profile found for this user"}}

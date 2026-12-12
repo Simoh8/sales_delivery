@@ -43,6 +43,15 @@ export const services = {
   markReturned: (delivery_job, notes) => callApi(M.markReturned, { delivery_job, notes }),
   acknowledgeDnCancelled: (delivery_job, notes) => callApi(M.acknowledgeDnCancelled, { delivery_job, notes }),
 
+  // riders and vehicles
+  fleetOptions: () => callApi(M.fleetOptions),
+  riderDetails: (rider) => callApi(M.riderDetails, { rider }),
+  vehicleDetails: (vehicle) => callApi(M.vehicleDetails, { vehicle }),
+  createRider: (values) => callApi(M.createRider, { values: JSON.stringify(values) }),
+  updateRider: (rider, values) => callApi(M.updateRider, { rider, values: JSON.stringify(values) }),
+  createVehicle: (values) => callApi(M.createVehicle, { values: JSON.stringify(values) }),
+  updateVehicle: (vehicle, values) => callApi(M.updateVehicle, { vehicle, values: JSON.stringify(values) }),
+
   // delivery runs
   getRun: (run) => callApi(M.getRun, { run }),
   previewRun: (jobs, vehicle) => callApi(M.previewRun, { jobs: JSON.stringify(jobs), vehicle: vehicle || undefined }),

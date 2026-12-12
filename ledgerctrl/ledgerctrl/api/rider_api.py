@@ -94,7 +94,10 @@ def _require_rider():
 @rider_endpoint
 def get_my_profile():
     rider = _require_rider()
+    from ledgerctrl.ledgerctrl import fleet
+
     profile = frappe.get_doc("Rider Profile", rider)
+    licence = fleet.expiry_state(profile.licence_expiry)
     return {
         "success_key": 1,
         "ok": True,
@@ -107,6 +110,13 @@ def get_my_profile():
             "verification_status": profile.verification_status,
             "default_vehicle": profile.default_vehicle,
             "operating_zones": [r.zone for r in profile.operating_zones],
+            # Driving licence (read-only in the app). licence_state:
+            # ok | soon (within the warning days) | expired | missing.
+            "licence_number": profile.licence_number,
+            "licence_class": profile.licence_class,
+            "licence_expiry": str(profile.licence_expiry) if profile.licence_expiry else None,
+            "licence_state": licence["state"],
+            "licence_days_left": licence["days"],
         },
     }
 

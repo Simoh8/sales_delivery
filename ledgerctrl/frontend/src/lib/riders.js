@@ -17,12 +17,15 @@ export function riderOption(r, job = {}) {
   if (NOT_ASSIGNABLE.has(status)) {
     return { disabled: true, suffix: availabilityLabel(status).toLowerCase() }
   }
+  // Expired driving licence: refused by the server too (fleet.check_date).
+  if (r.licence?.state === 'expired') return { disabled: true, suffix: 'licence expired' }
+  const soon = r.licence?.state === 'soon' ? `licence expires in ${r.licence.days} day${r.licence.days === 1 ? '' : 's'}` : ''
   // Jobs in a Delivery Run are exempt from the one-active-job rule.
   if (!job.delivery_batch && r.can_take_standalone === false) {
     return { disabled: true, suffix: 'has active job' }
   }
-  if (status === 'Busy') return { disabled: false, suffix: 'busy' }
-  return { disabled: false, suffix: '' }
+  if (status === 'Busy') return { disabled: false, suffix: soon ? `busy, ${soon}` : 'busy' }
+  return { disabled: false, suffix: soon }
 }
 
 /** Selectable riders first, then disabled ones; each by name. */

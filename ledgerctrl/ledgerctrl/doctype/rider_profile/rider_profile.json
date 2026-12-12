@@ -14,6 +14,11 @@
   "mobile_number",
   "email",
   "identification_number",
+  "section_break_licence",
+  "licence_number",
+  "licence_class",
+  "column_break_licence",
+  "licence_expiry",
   "column_break_contact",
   "default_vehicle",
   "joining_date",
@@ -81,7 +86,33 @@
   {
    "fieldname": "identification_number",
    "fieldtype": "Data",
-   "label": "Identification Number"
+   "label": "National ID"
+  },
+  {
+   "fieldname": "section_break_licence",
+   "fieldtype": "Section Break",
+   "label": "Driving Licence"
+  },
+  {
+   "fieldname": "licence_number",
+   "fieldtype": "Data",
+   "label": "Licence Number"
+  },
+  {
+   "fieldname": "licence_class",
+   "fieldtype": "Data",
+   "label": "Licence Class",
+   "description": "E.g. A (motorcycle), B (light vehicle)."
+  },
+  {
+   "fieldname": "column_break_licence",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "licence_expiry",
+   "fieldtype": "Date",
+   "label": "Licence Expiry",
+   "description": "Riders with an expired licence can't be assigned or dispatched."
   },
   {
    "fieldname": "column_break_contact",
@@ -165,7 +196,7 @@
    "link_fieldname": "rider"
   }
  ],
- "modified": "2026-01-01 00:00:00.000000",
+ "modified": "2026-12-12 09:00:00.000000",
  "modified_by": "Administrator",
  "module": "Ledgerctrl",
  "name": "Rider Profile",
@@ -202,8 +233,7 @@
    "read": 1,
    "report": 1,
    "role": "Delivery Dispatcher",
-   "share": 1,
-   "write": 1
+   "share": 1
   },
   {
    "email": 1,
@@ -211,15 +241,13 @@
    "read": 1,
    "report": 1,
    "role": "Delivery Supervisor",
-   "share": 1,
-   "write": 1
+   "share": 1
   },
   {
    "email": 1,
    "print": 1,
    "read": 1,
-   "role": "Delivery Rider",
-   "write": 1
+   "role": "Delivery Rider"
   },
   {
    "email": 1,
