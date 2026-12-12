@@ -62,15 +62,10 @@ add_to_apps_screen = [
 # ------------------
 app_include_js = [
     "https://unpkg.com/leaflet@1.9.3/dist/leaflet.js",
-    "https://maps.googleapis.com/maps/api/js?key=AIzaSyClcVmsDzi8fZ_pXoIzBqZHhXj7_Yvund0&libraries=places",
-    "/assets/ledgerctrl/js/address_map.js",
     # delivery_note.js is loaded for the Delivery Note form only (doctype_js below).
         ]
 
 
-# doctype_js = {
-#     "Address": "ledgerctrl/js/address_map.js"
-# }
 
 app_include_css = [
     "https://unpkg.com/leaflet@1.9.3/dist/leaflet.css"
@@ -96,7 +91,12 @@ app_include_css = [
 
 # include js in doctype views
 # doctype_js = {"doctype" : "public/js/doctype.js"}
-doctype_js = {"Delivery Note": "public/js/delivery_note.js"}
+doctype_js = {
+    "Delivery Note": "public/js/delivery_note.js",
+    # Google Maps Places search on the address line; the Maps script loads only
+    # here and only if site config has google_maps_api_key.
+    "Address": ["public/js/google_maps_loader.js", "public/js/address_map.js"],
+}
 # doctype_list_js = {"doctype" : "public/js/doctype_list.js"}
 # doctype_tree_js = {"doctype" : "public/js/doctype_tree.js"}
 # doctype_calendar_js = {"doctype" : "public/js/doctype_calendar.js"}

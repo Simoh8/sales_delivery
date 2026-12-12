@@ -11,7 +11,7 @@ Known issues we've chosen not to fix yet.
 - **Automatic delivery pricing** (distance, zone or order value): post-MVP (PRD section 9). Feature F only supports a flat fee entered on the Delivery Note.
 - **Address coordinates (map picker / geocoding):** with the GPS / maps feature. Job creation already reads Address `custom_latitude` / `custom_longitude` if they exist; the older `address_map.js` would fill them, but the fields aren't created yet.
 - **Keep a job's payment in sync with later Sales Invoices / Payment Entries:** payment status and the amount to collect are set when the job is created.
-- **Google Maps API key is hard-coded** in `ledgerctrl/hooks.py` `app_include_js` (key begins `AIzaSy`). Restrict or rotate it and load it from site config.
+- **Rotate the old Google Maps API key:** it was hard-coded in `ledgerctrl/hooks.py` until the "load the Google Maps key from site config" commit, so it is still in git history. In Google Cloud, create a new key restricted to the Maps JavaScript and Places APIs and to the site's HTTP referrers, set it with `bench --site <site> set-config google_maps_api_key <new key>`, then delete the old key.
 - **Vehicle volume (m³) for Delivery Runs:** only weight is checked against the vehicle's capacity (Feature I). Add a volume capacity and item volumes if bulky goods need it.
 - **Run-level equipment:** equipment is assigned to a rider or a vehicle; it can't yet be assigned to a Delivery Run, or checked against what a run needs (Feature H shows the rider's and vehicle's equipment on the run page, read-only).
 - **Rider-reported equipment issues:** the rider app can only list its equipment; damage, loss and returns are recorded by the store in the Command Center.

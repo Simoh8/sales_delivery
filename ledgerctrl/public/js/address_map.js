@@ -1,7 +1,9 @@
 frappe.ui.form.on('Address', {
     refresh: function (frm) {
 
-        frappe.after_ajax(() => {
+        // Only when a key is set in site config (google_maps_api_key).
+        ledgerctrl.maps.load().then((maps) => {
+            if (!maps) return;
             const tryAttach = setInterval(() => {
                 const $input = frm.fields_dict.address_line1?.$wrapper?.find('input.input-with-feedback');
                 const inputField = $input?.get(0);
