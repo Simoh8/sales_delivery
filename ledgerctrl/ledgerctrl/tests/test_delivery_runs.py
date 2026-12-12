@@ -494,3 +494,23 @@ class TestDeliveryRuns(IntegrationTestCase):
         self.assertEqual([j["name"] for j in mine], [b, a, standalone])
         self.assertEqual([j["stop_sequence"] for j in mine], [1, 2, None])
         self.assertEqual(mine[0]["delivery_batch"], run)
+
+    def test_rider_payloads_carry_the_company_currency(self):
+        currency = frappe.get_cached_value("Company", self.company, "default_currency")
+        self.assertTrue(currency)
+        user_c, rider_c = self._rider(f"c{uuid.uuid4().hex[:4]}")
+        RiderAvailability.set_status(rider_c, "Available")
+        a, standalone = self._job(), self._job()
+        run = self._run([a], rider=rider_c)
+        dispatch_run(run, confirm=1)
+        frappe.set_user("Administrator")
+        frappe.get_doc("Delivery Job", standalone).transition(lc.ASSIGNED, actor_role=lc.SYSTEM,
+                                                              rider_profile=rider_c)
+
+        frappe.set_user(user_c)
+        data = get_my_runs()["data"]
+        self.assertEqual(data[0]["currency"], currency)
+        self.assertEqual([s["currency"] for s in data[0]["stops"]], [currency])
+        jobs = {j["name"]: j for j in get_my_deliveries(limit=100)["data"]}
+        self.assertEqual((jobs[a]["currency"], jobs[standalone]["currency"]), (currency, currency))
+        self.assertNotIn("company", jobs[a], "company is used for the currency, not returned")

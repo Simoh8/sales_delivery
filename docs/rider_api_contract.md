@@ -246,7 +246,7 @@ jobs, newest first. To show runs as a list of stops, use `get_my_runs`
   "latitude": -1.2864, "longitude": 36.8172,
   "delivery_batch": null, "stop_sequence": null, "delivery_zone": null,
   "number_of_attempts": 0, "grand_total": 1150.0, "payment_status": "Unpaid",
-  "cod_expected": 1150.0, "delivery_fee": 150.0,
+  "cod_expected": 1150.0, "delivery_fee": 150.0, "currency": "KES",
   "estimated_distance": 3.5,
   "delivery_note": "MAT-DN-2026-00004",
   "failure_reason": null,
@@ -277,6 +277,10 @@ jobs, newest first. To show runs as a list of stops, use `get_my_runs`
   It's already inside `grand_total`; don't add it again.
 - `payment_status` and `cod_expected`: what the customer still owes, from the
   Delivery Note or its Sales Invoice. Collect `cod_expected` (0 when Paid).
+- `currency`: the currency of every amount on the job (`grand_total`,
+  `cod_expected`, `delivery_fee` and the item `rate` / `amount`), as an ISO
+  code such as `"KES"`. It's the default currency of the job's company. Show
+  it with the amount to collect; don't hard-code a currency in the app.
 - `estimated_distance` is in **km**.
 - `delivery_batch` / `stop_sequence`: the Delivery Run the job is on and its
   stop number (1, 2, …), or `null` for a standalone job.
@@ -839,7 +843,7 @@ Sorted by run date, then dispatch time.
   "dispatched_at": "2026-12-11 08:45:10.000000",
   "completed_at": null,
   "total_stops": 3, "delivered": 0, "failed": 0, "remaining": 3,
-  "cod_total": 2300.0,
+  "cod_total": 2300.0, "currency": "KES",
   "stops": [{
     "name": "DJ-2026-00012",
     "stop_sequence": 1,
@@ -849,7 +853,7 @@ Sorted by run date, then dispatch time.
     "address_display": "Street 1, Nairobi, Kenya",
     "customer_phone": "+254700000001",
     "latitude": -1.2864, "longitude": 36.8172,
-    "cod_expected": 1150.0, "delivery_fee": 150.0,
+    "cod_expected": 1150.0, "delivery_fee": 150.0, "currency": "KES",
     "allowed_actions": ["accept", "reject"],
     "otp_required": true,
     "items": [{"name": "b7f3c2a91d", "item_code": "X", "item_name": "Retail Test Item",
@@ -874,6 +878,8 @@ Sorted by run date, then dispatch time.
   counts Failed and Returned stops; `remaining` counts stops that aren't
   finished yet.
 - `cod_total`: the sum of `cod_expected` over the remaining stops.
+- `currency`: the currency of `cod_total` (the run's company default
+  currency, e.g. `"KES"`). Each stop also has its own `currency` (section 4).
 - `vehicle` / `vehicle_plate`: the vehicle the dispatcher chose for the run.
 - A stop can leave the run while the run is going. That happens when the
   rider rejects it, or a dispatcher removes, unassigns or reassigns it. It

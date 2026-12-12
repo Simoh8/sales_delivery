@@ -525,7 +525,7 @@ RIDER_JOB_FIELDS = [
     "completed_at", "creation", "delivery_note", "customer_contact",
     "estimated_distance",  # km (DocType label "Estimated Distance (km)")
     "address_display", "customer_delivery_charge as delivery_fee", "cod_expected",
-    "failure_reason", "return_status",
+    "failure_reason", "return_status", "company",
     *(f"{field} as {api}" for api, field in lc.API_TIMESTAMPS.items()),
 ]
 
@@ -544,10 +544,20 @@ def _rider_jobs_sql(where, params, order_by, limit=""):
     )
 
 
+def _currency(company):
+    """The company's default currency (e.g. "KES"); the site default if the
+    company has none."""
+    return (frappe.get_cached_value("Company", company, "default_currency") if company else None) \
+        or frappe.db.get_default("currency") or None
+
+
 def _finish_jobs(jobs):
-    """Items, address, phone, timestamps as strings, allowed_actions, otp_required."""
+    """Items, address, phone, timestamps as strings, allowed_actions,
+    otp_required, currency."""
     _add_job_details(jobs)
     for job in jobs:
+        # Amounts (grand_total, cod_expected, delivery_fee, item rates) are in this currency.
+        job["currency"] = _currency(job.pop("company", None))
         for api in lc.API_TIMESTAMPS:
             job[api] = str(job[api]) if job.get(api) else None
         job["return_status"] = job.get("return_status") or None
@@ -616,7 +626,7 @@ def get_my_runs():
         filters={"assigned_rider": rider,
                  "batch_status": ["in", [lc.RUN_ASSIGNED, lc.RUN_IN_PROGRESS, lc.RUN_COMPLETED]]},
         fields=["name", "batch_id", "batch_date", "batch_status", "assigned_vehicle",
-                "dispatch_time", "completion_time"],
+                "dispatch_time", "completion_time", "company"],
         order_by="batch_date asc, dispatch_time asc",
     )
     batches = [b for b in batches if b.batch_status != lc.RUN_COMPLETED
@@ -644,6 +654,7 @@ def get_my_runs():
             "failed": failed,
             "remaining": sum(1 for s in stops if s.status not in lc.TERMINAL_STATUSES),
             "cod_total": sum(flt(s.cod_expected) for s in stops if s.status not in lc.TERMINAL_STATUSES),
+            "currency": _currency(b.company) if b.company else (stops[0]["currency"] if stops else _currency(None)),
             "stops": stops,
         })
     return {"success_key": 1, "ok": True, "data": out}
