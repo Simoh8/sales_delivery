@@ -1,7 +1,7 @@
 import frappe
 from frappe import _
 from frappe.utils import nowdate, getdate, add_days
-from ledgerctrl.ledgerctrl import roles
+from ledgerctrl.ledgerctrl import companies, roles
 from ledgerctrl.ledgerctrl.api.decorators import capability_required, jwt_required
 from ledgerctrl.ledgerctrl import lifecycle as lc
 
@@ -22,7 +22,6 @@ def _filters(frm=None, to=None, **kw):
         if frm:
             filters["scheduled_date"] = ["between", [getdate(frm), getdate(to)]]
     for field, col in [
-        ("company", "company"),
         ("branch", "branch"),
         ("rider", "rider_profile"),
         ("vehicle", "vehicle"),
@@ -35,7 +34,13 @@ def _filters(frm=None, to=None, **kw):
         val = kw.get(field)
         if val:
             filters[col] = val
-    return filters
+    # Company-level access: the asked company (if allowed) or the user's companies.
+    return companies.add_filter(filters, "Delivery Job", companies.scope(kw.get("company")))
+
+
+def _company_sql(filters, alias="`tabDelivery Job`"):
+    """AND-able company condition for raw SQL on Delivery Job."""
+    return companies.sql_condition("Delivery Job", alias, companies.scope(filters.get("company"))) or "1=1"
 
 
 def _job_query(filters):
@@ -294,12 +299,13 @@ def fleet_performance(frm=None, to=None, vehicle_type=None, **filters):
     if vehicle_type:
         vehicle_filters["vehicle_type"] = vehicle_type
     vehicles = frappe.get_all(
-        "Vehicle", filters=vehicle_filters, fields=["name", "vehicle_type", "license_plate"]
+        "Vehicle", filters=companies.add_filter(vehicle_filters, "Vehicle", companies.scope(filters.get("company"))),
+        fields=["name", "vehicle_type", "license_plate"]
     )
     vehicle_names = [v.name for v in vehicles]
 
     jobs = _job_query(_filters(frm, to, **filters))
-    jobs = [j for j in jobs if not vehicle_names or j.vehicle in vehicle_names]
+    jobs = [j for j in jobs if j.vehicle in vehicle_names]
 
     fuel = frappe.db.sql(
         """
@@ -419,7 +425,8 @@ def operational_efficiency(frm=None, to=None, **filters):
 
     batches = frappe.get_all(
         "Delivery Batch",
-        filters={"batch_date": ["between", [frm, to]]},
+        filters=companies.add_filter({"batch_date": ["between", [frm, to]]}, "Delivery Batch",
+                                     companies.scope(filters.get("company"))),
         fields=["total_jobs"],
     )
     avg_jobs_per_batch = (
@@ -514,9 +521,11 @@ def geographic_analytics(frm=None, to=None, **filters):
 
     current = current_availability_map()
     names = dict(frappe.get_all(
-        "Rider Profile", filters={"name": ["in", list(current) or [""]]},
+        "Rider Profile", filters=companies.add_filter({"name": ["in", list(current) or [""]]}, "Rider Profile",
+                                                       companies.scope(filters.get("company"))),
         fields=["name", "rider_name"], as_list=True,
     ))
+    current = {k: v for k, v in current.items() if k in names}
     riders = [
         {"rider": r.rider, "rider_name": names.get(r.rider), "lat": r.last_location_latitude,
          "lng": r.last_location_longitude, "last_updated": r.last_updated,
@@ -530,11 +539,11 @@ def geographic_analytics(frm=None, to=None, **filters):
         SELECT ROUND(latitude,2) lat, ROUND(longitude,2) lng, COUNT(*) cnt
         FROM `tabDelivery Job`
         WHERE status IN ('Delivered','Partially Delivered') AND latitude IS NOT NULL AND longitude IS NOT NULL
-          AND scheduled_date BETWEEN %s AND %s
+          AND scheduled_date BETWEEN %s AND %s AND {_company}
         GROUP BY lat, lng
         ORDER BY cnt DESC
         LIMIT 20
-        """,
+        """.format(_company=_company_sql(filters)),
         (frm, to), as_dict=True,
     )
 
@@ -565,7 +574,7 @@ def delivery_trends(frm=None, to=None, group_by="day", **filters):
                SUM(COALESCE(delivery_revenue, customer_delivery_charge, grand_total, 0)
                    - COALESCE(actual_delivery_cost,0)) revenue
         FROM `tabDelivery Job`
-        WHERE scheduled_date BETWEEN %s AND %s
+        WHERE scheduled_date BETWEEN %s AND %s AND {_company_sql(filters)}
         GROUP BY period
         ORDER BY period
         """,
@@ -584,9 +593,9 @@ def sla_compliance(frm=None, to=None, **filters):
         SELECT sla_status, COUNT(*) cnt
         FROM `tabDelivery Job`
         WHERE scheduled_date BETWEEN %s AND %s
-          AND sla_status != 'No SLA'
+          AND sla_status != 'No SLA' AND {_company}
         GROUP BY sla_status
-        """,
+        """.format(_company=_company_sql(filters)),
         (frm, to), as_dict=True,
     )
     return {"success_key": 1, "data": rows}
@@ -619,9 +628,9 @@ def status_distribution(frm=None, to=None, **filters):
         """
         SELECT status, COUNT(*) cnt
         FROM `tabDelivery Job`
-        WHERE scheduled_date BETWEEN %s AND %s
+        WHERE scheduled_date BETWEEN %s AND %s AND {_company}
         GROUP BY status
-        """,
+        """.format(_company=_company_sql(filters)),
         (frm, to), as_dict=True,
     )
     return {"success_key": 1, "data": rows}

@@ -105,7 +105,7 @@ class TestDeliveryRuns(IntegrationTestCase):
 
     def _vehicle(self, capacity=None, status=None):
         v = frappe.get_doc({
-            "doctype": "Vehicle", "license_plate": "RUN" + uuid.uuid4().hex[:6].upper(), "make": "Test",
+            "doctype": "Vehicle", "company": frappe.db.get_single_value("Global Defaults", "default_company") or frappe.db.get_value("Company", {}, "name"), "license_plate": "RUN" + uuid.uuid4().hex[:6].upper(), "make": "Test",
             "model": "Van", "last_odometer": 0, "fuel_type": "Petrol", "uom": "Unit",
             "custom_capacity_kg": capacity or 0, "custom_vehicle_status": status or runs.VEHICLE_AVAILABLE,
         }).insert(ignore_permissions=True)

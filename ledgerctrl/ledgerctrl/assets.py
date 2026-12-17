@@ -85,7 +85,18 @@ def record_handover(doc, action, before, reason=None):
     }).insert(ignore_permissions=True)
 
 
-def _check_holder(rider, vehicle):
+def _check_holder(rider, vehicle, asset=None):
+    from ledgerctrl.ledgerctrl import companies
+
+    company = asset.company if asset else None
+    if rider:
+        companies.check_same_company(_("Rider {0}").format(rider),
+                                     frappe.db.get_value("Rider Profile", rider, "company"), company,
+                                     _("asset {0}").format(asset.name) if asset else "")
+    if vehicle:
+        companies.check_same_company(_("Vehicle {0}").format(vehicle),
+                                     frappe.db.get_value("Vehicle", vehicle, "company"), company,
+                                     _("asset {0}").format(asset.name) if asset else "")
     if rider:
         status = frappe.db.get_value("Rider Profile", rider, "employment_status")
         if status is None:
@@ -127,7 +138,7 @@ def change_asset(asset, action, *, rider=None, vehicle=None, condition=None, rea
     if action == ASSIGN:
         if not rider and not vehicle:
             frappe.throw(_("Choose a rider or a vehicle to assign the asset to"))
-        _check_holder(rider, vehicle)
+        _check_holder(rider, vehicle, doc)
         if doc.condition == DAMAGED and not confirm:
             return {"needs_confirmation": True,
                     "message": _("{0} is damaged. Assign it anyway?").format(doc.asset_name)}
@@ -137,7 +148,7 @@ def change_asset(asset, action, *, rider=None, vehicle=None, condition=None, rea
             frappe.throw(_("Choose the rider or vehicle to transfer the asset to"))
         if (rider or None, vehicle or None) == (doc.assigned_rider, doc.assigned_vehicle):
             frappe.throw(_("The asset is already with that rider and vehicle"))
-        _check_holder(rider, vehicle)
+        _check_holder(rider, vehicle, doc)
         doc.assigned_rider, doc.assigned_vehicle = rider or None, vehicle or None
     elif action == RETURN:
         if condition and condition not in (GOOD, DAMAGED):

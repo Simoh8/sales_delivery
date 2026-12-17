@@ -55,7 +55,7 @@ class TestDeliveryOperations(FrappeTestCase):
 
         vehicle = frappe.get_doc(
             {
-                "doctype": "Vehicle",
+                "doctype": "Vehicle", "company": frappe.db.get_single_value("Global Defaults", "default_company") or frappe.db.get_value("Company", {}, "name"),
                 "license_plate": "TST" + uuid.uuid4().hex[:6].upper(),
                 "make": "Test",
                 "model": "Bike",

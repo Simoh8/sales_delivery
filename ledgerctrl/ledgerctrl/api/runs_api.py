@@ -21,7 +21,7 @@ from ledgerctrl.ledgerctrl import runs
 from ledgerctrl.ledgerctrl import fleet
 from ledgerctrl.ledgerctrl import assets
 from ledgerctrl.ledgerctrl.api import command_center_api as cc
-from ledgerctrl.ledgerctrl import roles
+from ledgerctrl.ledgerctrl import companies, roles
 from ledgerctrl.ledgerctrl.api.decorators import capability_required, jwt_required
 
 
@@ -49,6 +49,7 @@ def _names(value):
 def _run_doc(run):
     if not run or not frappe.db.exists("Delivery Batch", run):
         frappe.throw(_("Delivery Run {0} not found").format(run), frappe.DoesNotExistError)
+    companies.check_record("Delivery Batch", run)
     return frappe.get_doc("Delivery Batch", run)
 
 
@@ -136,6 +137,10 @@ def preview_run(jobs=None, vehicle=None):
     """Summary and stops for jobs in the given order, without saving."""
     cc._manager_guard()
     names = _names(jobs)
+    for name in names:
+        companies.check_record("Delivery Job", name)
+    if vehicle:
+        companies.check_record("Vehicle", vehicle)
     return {"success_key": 1, "stops": runs.stop_rows(names),
             "summary": runs.run_summary(names, vehicle or None)}
 
@@ -149,8 +154,9 @@ def get_run_candidates():
     cc._manager_guard()
     names = frappe.get_all(
         "Delivery Job",
-        filters={"status": lc.PENDING_DISPATCH, "rider_profile": ["is", "not set"],
-                 "driver": ["is", "not set"], "delivery_batch": ["is", "not set"]},
+        filters=companies.add_filter(
+            {"status": lc.PENDING_DISPATCH, "rider_profile": ["is", "not set"],
+             "driver": ["is", "not set"], "delivery_batch": ["is", "not set"]}, "Delivery Job", companies.scope()),
         pluck="name", order_by="scheduled_date asc, creation asc", limit_page_length=500,
     )
     return {"success_key": 1, "jobs": runs.stop_rows(names)}
@@ -163,7 +169,8 @@ def get_open_runs(date=None):
     """Draft, Assigned and In Progress runs (optionally for one date), for
     the "Add to run" picker."""
     cc._manager_guard()
-    filters = {"batch_status": ["in", runs.OPEN_RUN_STATUSES]}
+    filters = companies.add_filter({"batch_status": ["in", runs.OPEN_RUN_STATUSES]}, "Delivery Batch",
+                                   companies.scope())
     if date:
         filters["batch_date"] = getdate(date)
     rows = frappe.get_all("Delivery Batch", filters=filters,
@@ -186,13 +193,16 @@ def get_run_options(run=None):
     """Riders (same rows and rules as the Dispatch Board) and vehicles with
     status, capacity and the active run they're on."""
     cc._manager_guard()
+    if run:
+        companies.check_record("Delivery Batch", run)
     meta = frappe.get_meta("Vehicle")
     fields = ["name", "license_plate", "end_date"] + [
         f for f in ("vehicle_type", "custom_capacity_kg", "custom_vehicle_status", "custom_inspection_expiry")
         if meta.has_field(f)]
     warn = fleet.warning_days()
     vehicles = []
-    for v in frappe.get_all("Vehicle", fields=fields, order_by="name asc"):
+    for v in frappe.get_all("Vehicle", filters=companies.add_filter({}, "Vehicle", companies.scope()),
+                            fields=fields, order_by="name asc"):
         status = v.get("custom_vehicle_status") or runs.VEHICLE_AVAILABLE
         on_run = runs.vehicle_active_run(v.name, exclude_run=run)
         expiry = fleet.vehicle_expiries(v, warn=warn)
@@ -228,8 +238,11 @@ def save_run(run=None, batch_date=None, rider=None, vehicle=None, jobs=None, not
                          lc.InvalidTransitionError)
     else:
         doc = frappe.new_doc("Delivery Batch")
+        companies.scope(company)  # refuses a company the user can't see
         doc.company = (company or frappe.db.get_value("Delivery Job", names[0], "company")
                        or frappe.defaults.get_user_default("Company"))
+        if not companies.can_access(doc.company):
+            frappe.throw(_("You don't have access to company {0}").format(doc.company), companies.CompanyAccessError)
         doc.dispatcher = frappe.session.user
     doc.batch_date = getdate(batch_date) if batch_date else (doc.batch_date or getdate(nowdate()))
     doc.assigned_rider = rider or None

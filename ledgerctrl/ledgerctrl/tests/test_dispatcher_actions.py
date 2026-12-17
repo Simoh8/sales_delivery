@@ -188,7 +188,7 @@ class TestDispatcherActions(IntegrationTestCase):
 
         def vehicle(status):
             return frappe.get_doc({
-                "doctype": "Vehicle", "license_plate": "ACT" + uuid.uuid4().hex[:6].upper(), "make": "Test",
+                "doctype": "Vehicle", "company": frappe.db.get_single_value("Global Defaults", "default_company") or frappe.db.get_value("Company", {}, "name"), "license_plate": "ACT" + uuid.uuid4().hex[:6].upper(), "make": "Test",
                 "model": "Van", "last_odometer": 0, "fuel_type": "Petrol", "uom": "Unit",
                 "custom_vehicle_status": status,
             }).insert(ignore_permissions=True).name

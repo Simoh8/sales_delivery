@@ -10,6 +10,7 @@ def after_install():
     create_fleet_registration_fields()
     create_roles()
     create_vehicle_permissions()
+    create_company_access_fields()
 
 
 def create_delivery_note_otp_fields():
@@ -213,3 +214,12 @@ def create_vehicle_permissions():
             add_permission("Vehicle", role, 0, "read")
         for ptype in ptypes:
             update_permission_property("Vehicle", role, 0, ptype, 1, validate=False)
+
+
+def create_company_access_fields():
+    """Feature M: every Vehicle belongs to a company (company-level access
+    and the same-company checks as riders)."""
+    from frappe.custom.doctype.property_setter.property_setter import make_property_setter
+
+    make_property_setter("Vehicle", "company", "reqd", 1, "Check", validate_fields_for_doctype=False)
+    frappe.clear_cache(doctype="Vehicle")

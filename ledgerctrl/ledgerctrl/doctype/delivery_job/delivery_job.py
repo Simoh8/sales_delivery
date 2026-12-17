@@ -193,7 +193,7 @@ class DeliveryJob(Document):
         if not rider_profile:
             frappe.throw(_("Choose a rider to assign the delivery to"))
         rp = frappe.db.get_value(
-            "Rider Profile", rider_profile, ["name", "employee", "employment_status", "default_vehicle"],
+            "Rider Profile", rider_profile, ["name", "employee", "employment_status", "default_vehicle", "company"],
             as_dict=True,
         )
         if not rp:
@@ -214,10 +214,21 @@ class DeliveryJob(Document):
             if busy:
                 frappe.throw(_("Rider {0} already has active delivery {1}").format(rider_profile, busy))
 
+        # Same company: a company-B rider or vehicle can't take a company-A job.
+        from ledgerctrl.ledgerctrl import companies
+
+        companies.check_same_company(_("Rider {0}").format(rider_profile), rp.company,
+                                     self.company, _("delivery {0}").format(self.name))
+        vehicle = vehicle or self.vehicle or rp.default_vehicle
+        if vehicle:
+            companies.check_same_company(_("Vehicle {0}").format(vehicle),
+                                         frappe.db.get_value("Vehicle", vehicle, "company"),
+                                         self.company, _("delivery {0}").format(self.name))
+
         self.rider_profile = rp.name
         self.driver = rp.employee
         self.assigned_employee = rp.employee
-        self.vehicle = vehicle or self.vehicle or rp.default_vehicle
+        self.vehicle = vehicle
         self.failure_reason = None
 
     def _open_assignment(self):

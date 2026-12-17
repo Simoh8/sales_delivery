@@ -271,6 +271,26 @@ The PRD's four roles, plus one optional reporting role. Every check goes through
 
 - **Drivers have no desk access.** The `Driver` role has no DocType permissions and no desk access, `permissions.py` hides every ledgerctrl record from driver-only users, and the `on_login` hook refuses their desk login (and the legacy API-key login). The rider app's JWT login (`user_logn` with `use_jwt`) still works and returns no desk session.
 
+### Company-level data access (PRD acceptance item 12)
+
+- **Who is restricted:** a user with User Permissions on Company sees and acts only on those companies' records. A user without any (System Manager, single-company sites) sees every company; Administrator always does. Riders only ever see their own data through the rider API.
+- **One module:** `ledgerctrl/ledgerctrl/companies.py` (`allowed_companies`, `scope`, `check_record`, `add_filter`, `sql_condition`, `check_same_company`).
+- **Where it applies:**
+  - Desk: `permissions.py` adds the company condition to every ledgerctrl DocType's list query and document check.
+  - Command Center: every list (`list_doctype`, filter options), the dashboard and summary numbers, the Dispatch Board, live map, runs, fleet and equipment endpoints, analytics and snapshots.
+  - A record of another company answers 404 (as if it didn't exist); asking for another company's numbers is refused (403). The company filter only offers the user's companies (`get_session_context.companies`).
+- **Company field:** required on Delivery Job, Delivery Batch, Rider Profile, Delivery Asset and Vehicle (Vehicle through a Property Setter; the `company_access` patch gave records without one the default company). DocTypes without a company field take it from their parent, with no copied column:
+
+  | DocType | Company from |
+  |---|---|
+  | Delivery Event, Proof of Delivery, Delivery Attempt, Assignment History, GPS Log, Delivery OTP | the Delivery Job |
+  | Delivery Batch Item | the Delivery Batch |
+  | Asset Handover | the Delivery Asset |
+  | Rider Availability, Rider Shift | the Rider Profile |
+
+- **Cross-company refusals:** a rider or vehicle of another company can't take a job (`DeliveryJob._apply_assignment`, so every assign path), be put on a run (`DeliveryBatch.check_companies`; stops must match too), hold an asset (`assets._check_holder`), or be a rider's default vehicle.
+- **Not scoped (frozen modules):** fuel, maintenance, expenses and Delivery Job Stops in Analytics, and the frozen DocTypes' Command Center lists (BACKLOG).
+
 ## PRD terms
 
 | PRD term | LedgerCtrl term |

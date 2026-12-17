@@ -7,11 +7,14 @@ SCOPE.md "Roles and access"). These hooks add the rules DocPerms can't:
   (JWT), whose endpoints check ownership themselves. This also closes the
   ERPNext Employee / Company user-permission quirk that let riders read jobs
   with no driver.
+- Company-level access (companies.py): a user with User Permissions on
+  Company sees only those companies' records, including DocTypes that take
+  their company from a parent (Delivery Event -> Delivery Job, ...).
 """
 
 import frappe
 
-from ledgerctrl.ledgerctrl import roles
+from ledgerctrl.ledgerctrl import companies, roles
 
 
 def _in_rider_api():
@@ -25,6 +28,8 @@ def query_conditions(user=None, doctype=None):
     user = user or frappe.session.user
     if roles.is_driver_only(user) and not _in_rider_api():
         return "1=0"
+    if doctype in companies.COMPANY_FIELD:
+        return companies.sql_condition(doctype, f"`tab{doctype}`", companies.allowed_companies(user))
     return ""
 
 
@@ -33,4 +38,16 @@ def has_permission(doc, ptype=None, user=None, debug=False):
     user = user or frappe.session.user
     if roles.is_driver_only(user) and not _in_rider_api():
         return False
-    return True
+    if _in_rider_api() and roles.is_driver_only(user):
+        return True
+    allowed = companies.allowed_companies(user)
+    if allowed is None or doc is None or isinstance(doc, str) or doc.doctype not in companies.COMPANY_FIELD:
+        return True
+    field = companies.COMPANY_FIELD[doc.doctype]
+    if "." in field:
+        link, parent = companies.PARENT[doc.doctype]
+        company = frappe.db.get_value(parent, doc.get(link), "company") if doc.get(link) else None
+    else:
+        company = doc.get(field)
+    # A new record without a company yet is checked again once it has one.
+    return not company or company in allowed

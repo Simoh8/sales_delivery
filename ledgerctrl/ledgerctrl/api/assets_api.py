@@ -14,7 +14,7 @@ from frappe.utils import cint
 
 from ledgerctrl.ledgerctrl import assets
 from ledgerctrl.ledgerctrl.api import command_center_api as cc
-from ledgerctrl.ledgerctrl import roles
+from ledgerctrl.ledgerctrl import companies, roles
 from ledgerctrl.ledgerctrl.api.decorators import capability_required, jwt_required
 
 DETAIL_FIELDS = {"asset_code", "asset_name", "asset_type", "company", "serial_number", "erpnext_asset", "notes"}
@@ -73,6 +73,7 @@ def get_asset(asset):
     cc._manager_guard()
     if not frappe.db.exists("Delivery Asset", asset):
         frappe.throw(_("Delivery Asset {0} not found").format(asset), frappe.DoesNotExistError)
+    companies.check_record("Delivery Asset", asset)
     return {"success_key": 1, "asset": asset_payload(asset)}
 
 
@@ -82,16 +83,21 @@ def get_asset(asset):
 def get_asset_options():
     """Choices for the equipment forms and filters."""
     cc._manager_guard()
+    cos = companies.scope()
+    choices = frappe.get_all("Company", filters=companies.add_filter({}, "Company", cos), pluck="name")
+    default = frappe.defaults.get_user_default("Company")
     meta = frappe.get_meta("Delivery Asset")
     opts = lambda f: [o for o in (meta.get_field(f).options or "").split("\n") if o]
     return {
         "success_key": 1,
         "asset_types": opts("asset_type"), "statuses": opts("status"), "conditions": opts("condition"),
-        "riders": frappe.get_all("Rider Profile", filters={"employment_status": "Active"},
+        "riders": frappe.get_all("Rider Profile",
+                                 filters=companies.add_filter({"employment_status": "Active"}, "Rider Profile", cos),
                                  fields=["name", "rider_name"], order_by="rider_name asc"),
-        "vehicles": frappe.get_all("Vehicle", fields=["name", "license_plate", "vehicle_type"], order_by="name asc"),
-        "companies": frappe.get_all("Company", pluck="name"),
-        "default_company": frappe.defaults.get_user_default("Company"),
+        "vehicles": frappe.get_all("Vehicle", filters=companies.add_filter({}, "Vehicle", cos),
+                                   fields=["name", "license_plate", "vehicle_type", "company"], order_by="name asc"),
+        "companies": choices,
+        "default_company": default if default in choices else (choices[0] if choices else None),
         "can_create": roles.can(roles.MANAGE_EQUIPMENT),
         "can_act": roles.can(roles.HAND_OUT_EQUIPMENT),
     }
@@ -110,7 +116,11 @@ def create_asset(values):
             frappe.throw(_("{0} is required").format(label))
     if frappe.db.exists("Delivery Asset", v["asset_code"]):
         frappe.throw(_("Asset code {0} is already used").format(v["asset_code"]), frappe.DuplicateEntryError)
-    v.setdefault("company", frappe.defaults.get_user_default("Company"))
+    if not v.get("company"):
+        allowed = companies.allowed_companies()
+        default = frappe.defaults.get_user_default("Company")
+        v["company"] = default if (allowed is None or default in allowed) else allowed[0]
+    companies.scope(v["company"])  # refuses a company the user can't see
     doc = frappe.get_doc({"doctype": "Delivery Asset", **v}).insert(ignore_permissions=True)
     frappe.db.commit()
     return {"success_key": 1, "ok": True, "asset": asset_payload(doc.name)}
@@ -124,6 +134,11 @@ def update_asset(asset, values):
     change through asset_action). roles.MANAGE_EQUIPMENT."""
     _require(roles.MANAGE_EQUIPMENT)
     v = _values(values, DETAIL_FIELDS - {"asset_code"})
+    companies.check_record("Delivery Asset", asset)
+    if "company" in v:
+        if not v["company"]:
+            frappe.throw(_("Company is required"))
+        companies.scope(v["company"])
     doc = frappe.get_doc("Delivery Asset", asset)
     if "asset_name" in v and not v["asset_name"]:
         frappe.throw(_("Asset name is required"))
@@ -146,6 +161,7 @@ def asset_action(asset, action, rider=None, vehicle=None, condition=None, reason
         roles.require(roles.MANAGE_EQUIPMENT, _("Only logistics managers can {0}").format(action.lower()))
     if not frappe.db.exists("Delivery Asset", asset):
         frappe.throw(_("Delivery Asset {0} not found").format(asset), frappe.DoesNotExistError)
+    companies.check_record("Delivery Asset", asset)
     result = assets.change_asset(asset, action, rider=rider or None, vehicle=vehicle or None,
                                  condition=condition or None, reason=reason, confirm=bool(cint(confirm)))
     if result.get("needs_confirmation"):

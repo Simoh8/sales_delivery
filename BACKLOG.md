@@ -15,6 +15,7 @@ Known issues we've chosen not to fix yet.
 - **Vehicle volume (m³) for Delivery Runs:** only weight is checked against the vehicle's capacity (Feature I). Add a volume capacity and item volumes if bulky goods need it.
 - **Run-level equipment:** equipment is assigned to a rider or a vehicle; it can't yet be assigned to a Delivery Run, or checked against what a run needs (Feature H shows the rider's and vehicle's equipment on the run page, read-only).
 - **Rider-reported equipment issues:** the rider app can only list its equipment; damage, loss and returns are recorded by the store in the Command Center.
+- **Company access for frozen modules:** fuel, maintenance and expense totals in Analytics, and the frozen DocTypes' Command Center lists, aren't limited to the user's companies (Feature M covers the MVP DocTypes). Scope them if the modules are unfrozen.
 - **Route optimisation for Delivery Runs** (post-MVP): stop order is set by hand; the run's distance is the jobs' estimates or a straight line.
 
 ## Frozen-area leaks on kept pages (later feature: remove frozen widgets)

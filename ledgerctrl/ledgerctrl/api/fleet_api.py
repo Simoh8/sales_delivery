@@ -18,7 +18,7 @@ from ledgerctrl.ledgerctrl import fleet
 from ledgerctrl.ledgerctrl import lifecycle as lc
 from ledgerctrl.ledgerctrl import runs
 from ledgerctrl.ledgerctrl.api import command_center_api as cc
-from ledgerctrl.ledgerctrl import roles
+from ledgerctrl.ledgerctrl import companies, roles
 from ledgerctrl.ledgerctrl.api.decorators import capability_required, jwt_required
 
 PHOTO_TYPES = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}
@@ -85,6 +85,28 @@ def _save_photo(rider, data_url):
 # --- reads ----------------------------------------------------------------------
 
 
+def _company_choices():
+    """Companies the user may register riders and vehicles in."""
+    return frappe.get_all("Company", filters=companies.add_filter({}, "Company", companies.scope()),
+                          pluck="name", order_by="name asc")
+
+
+def _default_company():
+    choices = _company_choices()
+    default = (frappe.defaults.get_user_default("Company")
+               or frappe.db.get_single_value("Global Defaults", "default_company"))
+    return default if default in choices else (choices[0] if choices else None)
+
+
+def _check_company(company):
+    """A company the user may use (refused otherwise)."""
+    if not company:
+        frappe.throw(_("Company is required"))
+    if not frappe.db.exists("Company", company):
+        frappe.throw(_("Company {0} not found").format(company))
+    companies.scope(company)
+
+
 @frappe.whitelist()
 @jwt_required
 @capability_required(roles.VIEW_COMMAND_CENTER)
@@ -96,16 +118,16 @@ def get_fleet_form_options():
     return {
         "success_key": 1,
         "can_edit": fleet.can_manage_fleet(),
-        "companies": frappe.get_all("Company", pluck="name", order_by="name asc"),
-        "default_company": frappe.defaults.get_user_default("Company")
-        or frappe.db.get_single_value("Global Defaults", "default_company"),
+        "companies": _company_choices(),
+        "default_company": _default_company(),
         "genders": frappe.get_all("Gender", pluck="name", order_by="name asc"),
         "rider_statuses": fleet.RIDER_STATUSES,
         "vehicle_types": options("vehicle_type"),
         "fuel_types": options("fuel_type"),
         "uoms": frappe.get_all("UOM", filters={"enabled": 1}, pluck="name", order_by="name asc", limit_page_length=300),
         "vehicle_statuses": SETTABLE_VEHICLE_STATUSES,
-        "vehicles": frappe.get_all("Vehicle", fields=["name", "license_plate", "vehicle_type"], order_by="name asc"),
+        "vehicles": frappe.get_all("Vehicle", filters=companies.add_filter({}, "Vehicle", companies.scope()),
+                                   fields=["name", "license_plate", "vehicle_type", "company"], order_by="name asc"),
         "warning_days": fleet.warning_days(),
     }
 
@@ -117,6 +139,7 @@ def get_rider_details(rider):
     cc._manager_guard()
     if not frappe.db.exists("Rider Profile", rider):
         frappe.throw(_("Rider Profile {0} not found").format(rider), frappe.DoesNotExistError)
+    companies.check_record("Rider Profile", rider)
     return {"success_key": 1, "rider": fleet.rider_details(rider)}
 
 
@@ -127,6 +150,7 @@ def get_vehicle_details(vehicle):
     cc._manager_guard()
     if not frappe.db.exists("Vehicle", vehicle):
         frappe.throw(_("Vehicle {0} not found").format(vehicle), frappe.DoesNotExistError)
+    companies.check_record("Vehicle", vehicle)
     return {"success_key": 1, "vehicle": fleet.vehicle_details(vehicle)}
 
 
@@ -168,10 +192,13 @@ def create_rider(values):
         frappe.throw(_("A user with the email {0} already exists").format(email), frappe.DuplicateEntryError)
     if frappe.db.exists("Employee", {"user_id": email}):
         frappe.throw(_("An employee is already linked to {0}").format(email), frappe.DuplicateEntryError)
-    if not frappe.db.exists("Company", v["company"]):
-        frappe.throw(_("Company {0} not found").format(v["company"]))
+    _check_company(v["company"])
     if v.get("default_vehicle") and not frappe.db.exists("Vehicle", v["default_vehicle"]):
         frappe.throw(_("Vehicle {0} not found").format(v["default_vehicle"]))
+    if v.get("default_vehicle"):
+        companies.check_same_company(_("Vehicle {0}").format(v["default_vehicle"]),
+                                     frappe.db.get_value("Vehicle", v["default_vehicle"], "company"),
+                                     v["company"], _("the rider"))
     dob = _date(v["date_of_birth"], "Date of birth")
     licence_expiry = _date(v.get("licence_expiry"), "Licence expiry")
     full_name = " ".join(p for p in (v["first_name"], v.get("last_name")) if p)
@@ -231,11 +258,16 @@ def update_rider(rider, values):
     _require_editor()
     if not frappe.db.exists("Rider Profile", rider):
         frappe.throw(_("Rider Profile {0} not found").format(rider), frappe.DoesNotExistError)
+    companies.check_record("Rider Profile", rider)
     v = _values(values, RIDER_EDIT_FIELDS)
     if "rider_name" in v and not v["rider_name"]:
         frappe.throw(_("The rider's name can't be empty"))
     if v.get("default_vehicle") and not frappe.db.exists("Vehicle", v["default_vehicle"]):
         frappe.throw(_("Vehicle {0} not found").format(v["default_vehicle"]))
+    if v.get("default_vehicle"):
+        companies.check_same_company(_("Vehicle {0}").format(v["default_vehicle"]),
+                                     frappe.db.get_value("Vehicle", v["default_vehicle"], "company"),
+                                     frappe.db.get_value("Rider Profile", rider, "company"), _("rider {0}").format(rider))
     updates = {}
     for key, field in (("rider_name", "rider_name"), ("mobile_number", "mobile_number"),
                        ("national_id", "identification_number"), ("licence_number", "licence_number"),
@@ -326,9 +358,11 @@ def create_vehicle(values):
     if frappe.db.exists("Vehicle", plate) or frappe.db.exists("Vehicle", {"license_plate": plate}):
         frappe.throw(_("Vehicle {0} already exists").format(plate), frappe.DuplicateEntryError)
     updates = _vehicle_updates(v)
+    updates["company"] = updates.get("company") or _default_company()
+    _check_company(updates["company"])
     doc = frappe.get_doc({
         "doctype": "Vehicle", "license_plate": plate, "last_odometer": 0,
-        "company": frappe.defaults.get_user_default("Company"), "custom_vehicle_status": runs.VEHICLE_AVAILABLE,
+        "custom_vehicle_status": runs.VEHICLE_AVAILABLE,
         **{k: val for k, val in updates.items() if val is not None},
     }).insert(ignore_permissions=True)
     frappe.db.commit()
@@ -345,7 +379,10 @@ def update_vehicle(vehicle, values):
     _require_editor()
     if not frappe.db.exists("Vehicle", vehicle):
         frappe.throw(_("Vehicle {0} not found").format(vehicle), frappe.DoesNotExistError)
+    companies.check_record("Vehicle", vehicle)
     v = _values(values, VEHICLE_API_FIELDS)
+    if "company" in v:
+        _check_company(v["company"])
     if "license_plate" in v and (v["license_plate"] or "").upper() != (
             frappe.db.get_value("Vehicle", vehicle, "license_plate") or "").upper():
         frappe.throw(_("The registration can't change here (it is the vehicle's ID); rename it in desk"))

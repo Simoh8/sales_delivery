@@ -6,6 +6,8 @@ import json
 import os
 import uuid
 
+from unittest.mock import patch
+
 import frappe
 from frappe.auth import CookieManager, LoginManager
 from frappe.tests import IntegrationTestCase
@@ -25,6 +27,9 @@ class TestDeskAccess(IntegrationTestCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
+        # Endpoints commit; keep everything in the class's rolled-back transaction.
+        cls._commit = patch.object(frappe.db, "commit", lambda *a, **k: None)
+        cls._commit.start()
         frappe.set_user("Administrator")
         cls.tag = uuid.uuid4().hex[:6]
         cls.company = (frappe.db.get_single_value("Global Defaults", "default_company")
@@ -56,6 +61,11 @@ class TestDeskAccess(IntegrationTestCase):
         }).insert(ignore_permissions=True)
         mine.transition(lc.ASSIGNED, actor_role=lc.SYSTEM, rider_profile=cls.rider)
         cls.own_job = mine.name
+
+    @classmethod
+    def tearDownClass(cls):
+        super().tearDownClass()
+        cls._commit.stop()
 
     @classmethod
     def _user(cls, key, *role_names):

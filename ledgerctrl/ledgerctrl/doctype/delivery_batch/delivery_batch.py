@@ -32,11 +32,27 @@ class DeliveryBatch(Document):
     def validate(self):
         self.guard_dispatched_changes()
         self.validate_jobs()
+        self.check_companies()
         if self.assigned_rider:
             self.assigned_employee = frappe.db.get_value("Rider Profile", self.assigned_rider, "employee")
         for i, row in enumerate(self.jobs, start=1):
             row.stop_sequence = i
         self.compute_stats()
+
+    def check_companies(self):
+        """The rider and vehicle belong to the run's company (the stops are
+        checked in validate_jobs)."""
+        from ledgerctrl.ledgerctrl import companies
+
+        run = _("run {0}").format(self.name) if not self.is_new() else _("this run")
+        if self.assigned_rider:
+            companies.check_same_company(_("Rider {0}").format(self.assigned_rider),
+                                         frappe.db.get_value("Rider Profile", self.assigned_rider, "company"),
+                                         self.company, run)
+        if self.assigned_vehicle:
+            companies.check_same_company(_("Vehicle {0}").format(self.assigned_vehicle),
+                                         frappe.db.get_value("Vehicle", self.assigned_vehicle, "company"),
+                                         self.company, run)
 
     def guard_dispatched_changes(self):
         """Status, and the stops, rider and vehicle of a dispatched run,
