@@ -47,8 +47,8 @@ class TestFleetRegistration(IntegrationTestCase):
         )
         frappe.db.set_single_value("Delivery Settings", {
             "allow_multiple_active_deliveries": 1, "require_otp": 0, "expiry_warning_days": 30})
-        cls.manager = cls._user("manager", "Delivery Manager")
-        cls.dispatcher = cls._user("disp", "Delivery Dispatcher")
+        cls.manager = cls._user("manager", "Logistics Manager")
+        cls.dispatcher = cls._user("disp", "Dispatcher")
         cls.analyst = cls._user("analyst", "Delivery Analyst")
         cls.gender = frappe.db.get_value("Gender", {}, "name") or "Male"
         cls.customer = frappe.get_doc({
@@ -76,7 +76,7 @@ class TestFleetRegistration(IntegrationTestCase):
 
     def _rider(self, licence_expiry=None):
         key = uuid.uuid4().hex[:5]
-        user = self._user(f"r{key}", "Delivery Rider")
+        user = self._user(f"r{key}", "Driver")
         emp = frappe.get_doc({
             "doctype": "Employee", "first_name": "Fleet", "last_name": f"{key}-{self.tag}", "company": self.company,
             "status": "Active", "gender": self.gender, "date_of_birth": "1995-01-01",
@@ -202,7 +202,7 @@ class TestFleetRegistration(IntegrationTestCase):
             res = create_rider(values)
         email = values["email"]
         self.assertTrue(frappe.db.exists("User", email))
-        self.assertIn("Delivery Rider", frappe.get_roles(email))
+        self.assertIn("Driver", frappe.get_roles(email))
         emp = frappe.db.get_value("Employee", {"user_id": email}, ["name", "cell_number", "image", "gender"], as_dict=True)
         self.assertEqual((emp.cell_number, emp.gender), ("+254711000111", self.gender))
         rider = res["rider"]

@@ -261,17 +261,17 @@ def submit_vehicle_inspection(vehicle, inspection_type, odometer_reading=None,
 def submit_fuel_log(vehicle, fuel_date, quantity, unit_price, fuel_type=None,
                     odometer_reading=None, fuel_station=None, payment_method=None,
                     receipt_attachment=None, notes=None, idempotency_key=None):
-    """Submit a fuel log. Requires Fleet Manager/Supervisor or Delivery Manager role,
-    or the rider assigned to the vehicle."""
+    """Submit a fuel log (frozen module). Requires roles.MANAGE_FLEET, or the
+    rider assigned to the vehicle."""
     if idempotency_key:
         existing = frappe.db.get_value("Fuel Log", {"idempotency_key": idempotency_key}, "name")
         if existing:
             return {"success_key": 1, "fuel_log": existing, "duplicate": True}
 
     rider = _get_rider()
-    user_roles = frappe.get_roles()
-    allowed_roles = {"Fleet Manager", "Fleet Supervisor", "Delivery Manager", "System Manager"}
-    if not allowed_roles.intersection(user_roles):
+    from ledgerctrl.ledgerctrl import roles
+
+    if not roles.can(roles.MANAGE_FLEET):
         # Riders may only log fuel for their assigned/default vehicle
         assigned = frappe.db.get_value(
             "Fleet Assignment",

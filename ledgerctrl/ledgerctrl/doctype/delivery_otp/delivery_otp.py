@@ -36,7 +36,6 @@ METHOD_OVERRIDE = "Dispatcher override"
 METHOD_NOT_REQUIRED = "Not required"
 
 DEV_CACHE_KEY = "ledgerctrl:dev_delivery_otp:{0}"
-STAFF_ROLES = {"Delivery Dispatcher", "Delivery Supervisor", "Delivery Manager", "System Manager"}
 
 
 class DeliveryOTP(Document):
@@ -356,8 +355,9 @@ def dev_code(delivery_job):
 def get_dev_delivery_otp(delivery_job):
     """Developer mode only: the latest code for a job, for dispatchers testing
     without SMS. Shown on the Delivery Job form."""
-    if not set(frappe.get_roles()) & STAFF_ROLES:
-        frappe.throw(_("Not permitted"), frappe.PermissionError)
+    from ledgerctrl.ledgerctrl import roles
+
+    roles.require(roles.DISPATCH, _("Not permitted"))
     if not frappe.conf.developer_mode:
         frappe.throw(_("Only available in developer mode"), frappe.PermissionError)
     return dev_code(delivery_job)

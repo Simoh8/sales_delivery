@@ -166,6 +166,9 @@ after_install = "ledgerctrl.install.after_install"
 
 # notification_config = "ledgerctrl.notifications.get_notification_config"
 
+# Desk boot: ledgerctrl capabilities for desk forms.
+extend_bootinfo = ["ledgerctrl.ledgerctrl.roles.extend_bootinfo"]
+
 # Permissions
 # -----------
 # Permissions evaluated in scripted ways

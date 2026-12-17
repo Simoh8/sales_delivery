@@ -28,19 +28,21 @@ RETIRE = "Retire"
 ACTIONS = [ASSIGN, RETURN, TRANSFER, REPORT_DAMAGE, REPORT_MISSING, SEND_FOR_REPAIR, REPAIR_COMPLETE, RETIRE]
 # Need a reason (free text).
 REASON_REQUIRED = {REPORT_DAMAGE, REPORT_MISSING, SEND_FOR_REPAIR, RETIRE}
-# Asset-management decisions: Delivery Manager / System Manager only.
+# Asset-management decisions: roles.MANAGE_EQUIPMENT (Logistics Manager / System Manager).
 MANAGER_ACTIONS = {SEND_FOR_REPAIR, REPAIR_COMPLETE, RETIRE}
-MANAGER_ROLES = ("Delivery Manager", "System Manager")
-STAFF_ROLES = ("Delivery Dispatcher", "Delivery Supervisor", *MANAGER_ROLES)
 
 ASSET_FIELDS = ["name", "asset_code", "asset_name", "asset_type", "serial_number", "condition", "status",
                 "assigned_rider", "assigned_vehicle", "company", "erpnext_asset", "notes"]
 
 
-def allowed_actions(asset, roles=None):
-    """Actions the asset's state allows, for a user with `roles`."""
-    roles = set(roles if roles is not None else frappe.get_roles())
-    if not roles & set(STAFF_ROLES):
+def allowed_actions(asset, user=None, everything=False):
+    """Actions the asset's state allows for `user` (everything=True: every
+    action the state allows, whoever asks)."""
+    from ledgerctrl.ledgerctrl import roles
+
+    hand_out = everything or roles.can(roles.HAND_OUT_EQUIPMENT, user)
+    manage = everything or roles.can(roles.MANAGE_EQUIPMENT, user)
+    if not hand_out:
         return []
     s, c = asset.get("status"), asset.get("condition")
     out = []
@@ -60,7 +62,7 @@ def allowed_actions(asset, roles=None):
         out.append(REPAIR_COMPLETE)
     if s != RETIRED:
         out.append(RETIRE)
-    if not roles & set(MANAGER_ROLES):
+    if not manage:
         out = [a for a in out if a not in MANAGER_ACTIONS]
     return out
 
@@ -116,7 +118,7 @@ def change_asset(asset, action, *, rider=None, vehicle=None, condition=None, rea
     frappe.db.sql("SELECT name FROM `tabDelivery Asset` WHERE name = %s FOR UPDATE", asset)
     doc = frappe.get_doc("Delivery Asset", asset)
     before = {"assigned_rider": doc.assigned_rider, "assigned_vehicle": doc.assigned_vehicle}
-    if action not in allowed_actions(doc, roles=STAFF_ROLES + MANAGER_ROLES):
+    if action not in allowed_actions(doc, everything=True):
         frappe.throw(
             _("{0} can't be done while the asset is {1} / {2}").format(action, doc.status, doc.condition),
             frappe.ValidationError,

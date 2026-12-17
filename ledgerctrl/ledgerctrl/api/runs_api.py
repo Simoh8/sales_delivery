@@ -21,9 +21,9 @@ from ledgerctrl.ledgerctrl import runs
 from ledgerctrl.ledgerctrl import fleet
 from ledgerctrl.ledgerctrl import assets
 from ledgerctrl.ledgerctrl.api import command_center_api as cc
-from ledgerctrl.ledgerctrl.api.decorators import jwt_required, role_required
+from ledgerctrl.ledgerctrl import roles
+from ledgerctrl.ledgerctrl.api.decorators import capability_required, jwt_required
 
-READ_ROLES = cc.MANAGER_ROLES
 
 
 def _staff():
@@ -121,7 +121,7 @@ def run_payload(run):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*READ_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def get_run(run):
     """Header, stops in order (with status, address, amount to collect and
     no-address flags), summary and the actions allowed for the caller."""
@@ -131,7 +131,7 @@ def get_run(run):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*READ_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def preview_run(jobs=None, vehicle=None):
     """Summary and stops for jobs in the given order, without saving."""
     cc._manager_guard()
@@ -142,7 +142,7 @@ def preview_run(jobs=None, vehicle=None):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*READ_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def get_run_candidates():
     """Pending Dispatch jobs with no rider and not in any run, with city and
     the no-address flag (search and filters are applied in the page)."""
@@ -158,7 +158,7 @@ def get_run_candidates():
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*READ_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def get_open_runs(date=None):
     """Draft, Assigned and In Progress runs (optionally for one date), for
     the "Add to run" picker."""
@@ -181,7 +181,7 @@ def get_open_runs(date=None):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*READ_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def get_run_options(run=None):
     """Riders (same rows and rules as the Dispatch Board) and vehicles with
     status, capacity and the active run they're on."""
@@ -211,7 +211,7 @@ def get_run_options(run=None):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*READ_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def save_run(run=None, batch_date=None, rider=None, vehicle=None, jobs=None, notes=None, company=None):
     """Create a Draft run, or update one: date, rider, vehicle, notes and
     the stops in order (jobs: the full ordered list). Drafts only."""
@@ -252,7 +252,7 @@ def _act(run, method, **kwargs):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*READ_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def dispatch_run(run, confirm=0):
     """Draft -> Assigned: every stop is assigned to the run's rider and
     vehicle in one transaction (DeliveryBatch.dispatch)."""
@@ -261,7 +261,7 @@ def dispatch_run(run, confirm=0):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*READ_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def add_jobs_to_run(run, jobs, confirm=0):
     """Add stops at the end. Draft: reserved. Assigned / In Progress:
     assigned straight away after the dispatch checks (DeliveryBatch.add_jobs)."""
@@ -270,7 +270,7 @@ def add_jobs_to_run(run, jobs, confirm=0):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*READ_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def remove_job_from_run(run, delivery_job, reason=None):
     """Take a stop out (DeliveryBatch.remove_job); a dispatched stop goes
     back to Pending Dispatch."""
@@ -279,7 +279,7 @@ def remove_job_from_run(run, delivery_job, reason=None):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*READ_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def cancel_run(run, reason=None):
     """Cancel before the run starts (DeliveryBatch.cancel_run)."""
     return _act(run, "cancel_run", reason=reason)

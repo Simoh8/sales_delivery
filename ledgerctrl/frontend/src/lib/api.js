@@ -151,6 +151,7 @@ export async function callApi(method, params = {}, opts = {}) {
 export const M = {
   login: 'ledgerctrl.ledgerctrl.api.login_api.user_logn',
   sessionLogin: 'ledgerctrl.ledgerctrl.api.login_api.session_login',
+  sessionContext: 'ledgerctrl.ledgerctrl.api.command_center_api.get_session_context',
   logout: 'ledgerctrl.ledgerctrl.api.login_api.logout',
   commandCenter: 'ledgerctrl.ledgerctrl.api.command_center_api.get_command_center_summary',
   liveRiders: 'ledgerctrl.ledgerctrl.api.command_center_api.get_live_rider_locations',

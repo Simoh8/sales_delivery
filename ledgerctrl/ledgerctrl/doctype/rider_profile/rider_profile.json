@@ -222,7 +222,7 @@
    "print": 1,
    "read": 1,
    "report": 1,
-   "role": "Delivery Manager",
+   "role": "Logistics Manager",
    "share": 1,
    "write": 1
   },
@@ -232,22 +232,14 @@
    "print": 1,
    "read": 1,
    "report": 1,
-   "role": "Delivery Dispatcher",
+   "role": "Dispatcher",
    "share": 1
   },
   {
    "email": 1,
    "print": 1,
    "read": 1,
-   "report": 1,
-   "role": "Delivery Supervisor",
-   "share": 1
-  },
-  {
-   "email": 1,
-   "print": 1,
-   "read": 1,
-   "role": "Delivery Rider"
+   "role": "Driver"
   },
   {
    "email": 1,

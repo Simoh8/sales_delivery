@@ -17,14 +17,14 @@ import { fmtDateTime } from '../lib/format'
 // (Exceptions tab). Dispatchers, supervisors and managers only.
 function DnCancelCell({ r }) {
   const { refresh } = useFilters()
-  const { hasRole } = useAuth()
+  const { can } = useAuth()
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState(null)
   if (!r.dn_cancelled) return '—'
   if (r.dn_cancel_acknowledged_at) {
     return <span className="text-[11px] text-slate-500">Acknowledged by {r.dn_cancel_acknowledged_by} · {fmtDateTime(r.dn_cancel_acknowledged_at)}</span>
   }
-  if (!hasRole('Delivery Dispatcher', 'Delivery Supervisor', 'Delivery Manager')) {
+  if (!can('dispatch')) {
     return <span className="text-[11px] text-rose-600">Not acknowledged</span>
   }
   return (
@@ -117,7 +117,7 @@ export const PAGE_CONFIGS = {
       link: { to: '/deliveries?tab=dispatched', label: 'Delivery Jobs → Dispatched' },
       after: '.',
     },
-    newAction: { label: 'New run', to: '/batches/new', roles: ['Delivery Dispatcher', 'Delivery Supervisor', 'Delivery Manager'] },
+    newAction: { label: 'New run', to: '/batches/new', cap: 'dispatch' },
   },
   trips: {
     title: 'Delivery Trips',

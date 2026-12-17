@@ -33,8 +33,8 @@ class TestDeliverySettingsApi(IntegrationTestCase):
         cls.service_item = item(f"Set Delivery {cls.tag}", 0)
         cls.stock_item = item(f"Set Stock {cls.tag}", 1)
         cls.users = {role: cls._user(key, role) for key, role in (
-            ("manager", "Delivery Manager"), ("dispatcher", "Delivery Dispatcher"),
-            ("analyst", "Delivery Analyst"), ("rider", "Delivery Rider"))}
+            ("manager", "Logistics Manager"), ("dispatcher", "Dispatcher"),
+            ("analyst", "Delivery Analyst"), ("rider", "Driver"))}
 
     @classmethod
     def _user(cls, key, role):
@@ -61,7 +61,7 @@ class TestDeliverySettingsApi(IntegrationTestCase):
         return frappe.db.get_single_value("Delivery Settings", field)
 
     def test_manager_updates_allowed_fields(self):
-        frappe.set_user(self.users["Delivery Manager"])
+        frappe.set_user(self.users["Logistics Manager"])
         res = update(json.dumps({
             "require_otp": True, "deliver_to_customer_by_default": "1", "allow_multiple_active_deliveries": 0,
             "delivery_charge_item": self.service_item, "default_delivery_fee": "250",
@@ -73,7 +73,7 @@ class TestDeliverySettingsApi(IntegrationTestCase):
         self.assertEqual((v["delivery_charge_item"], v["default_delivery_fee"]), (self.service_item, 250.0))
         self.assertEqual((v["store_latitude"], v["store_longitude"]), (-1.2864, 36.8172))
         self.assertEqual(self._value("default_delivery_fee"), 250)
-        self.assertEqual(res["modified_by"], self.users["Delivery Manager"])
+        self.assertEqual(res["modified_by"], self.users["Logistics Manager"])
         self.assertTrue(res["can_edit"])
 
         # Clearing the store location stores 0, 0 and reads back as not set.
@@ -82,16 +82,16 @@ class TestDeliverySettingsApi(IntegrationTestCase):
         self.assertEqual(self._value("store_latitude"), 0)
 
     def test_other_roles_are_refused(self):
-        for role in ("Delivery Dispatcher", "Delivery Analyst", "Delivery Rider"):
+        for role in ("Dispatcher", "Delivery Analyst", "Driver"):
             frappe.set_user(self.users[role])
             with self.assertRaises(frappe.PermissionError, msg=role):
                 update({"require_otp": 1})
         self.assertEqual(self._value("require_otp"), 0)
-        frappe.set_user(self.users["Delivery Dispatcher"])
+        frappe.set_user(self.users["Dispatcher"])
         self.assertFalse(get_settings()["can_edit"])
 
     def test_unknown_or_frozen_fields_refuse_the_whole_save(self):
-        frappe.set_user(self.users["Delivery Manager"])
+        frappe.set_user(self.users["Logistics Manager"])
         for extra in ({"sla_breach_alert_hours": 5}, {"made_up_field": 1}):
             with self.assertRaises(frappe.ValidationError) as ctx:
                 update({"require_otp": 1, **extra})
@@ -100,7 +100,7 @@ class TestDeliverySettingsApi(IntegrationTestCase):
         self.assertEqual(self._value("sla_breach_alert_hours"), 60)
 
     def test_validation_errors(self):
-        frappe.set_user(self.users["Delivery Manager"])
+        frappe.set_user(self.users["Logistics Manager"])
         bad = [
             {"store_latitude": 95, "store_longitude": 36.8},
             {"store_latitude": -1.28, "store_longitude": 200},

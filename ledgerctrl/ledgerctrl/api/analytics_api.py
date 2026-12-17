@@ -1,7 +1,8 @@
 import frappe
 from frappe import _
 from frappe.utils import nowdate, getdate, add_days
-from ledgerctrl.ledgerctrl.api.decorators import jwt_required, role_required
+from ledgerctrl.ledgerctrl import roles
+from ledgerctrl.ledgerctrl.api.decorators import capability_required, jwt_required
 from ledgerctrl.ledgerctrl import lifecycle as lc
 
 # Open work: waiting for dispatch or held by a rider.
@@ -62,8 +63,7 @@ def _base_date_range(frm=None, to=None):
 
 @frappe.whitelist()
 @jwt_required
-@role_required("Delivery Manager", "Delivery Dispatcher", "Delivery Supervisor",
-               "Delivery Analyst", "System Manager", "Fleet Manager")
+@capability_required(roles.VIEW_REPORTS)
 def executive_kpis(frm=None, to=None, **filters):
     """Executive KPI dashboard. All metrics computed via SQL aggregation."""
     frm, to = _base_date_range(frm, to)
@@ -176,8 +176,7 @@ def executive_kpis(frm=None, to=None, **filters):
 
 @frappe.whitelist()
 @jwt_required
-@role_required("Delivery Manager", "Delivery Dispatcher", "Delivery Supervisor",
-               "Delivery Analyst", "System Manager")
+@capability_required(roles.VIEW_REPORTS)
 def rider_performance(frm=None, to=None, rider_name=None, group_by="rider", **filters):
     """Rider performance metrics and leaderboard."""
     frm, to = _base_date_range(frm, to)
@@ -284,8 +283,7 @@ def rider_performance(frm=None, to=None, rider_name=None, group_by="rider", **fi
 
 @frappe.whitelist()
 @jwt_required
-@role_required("Fleet Manager", "Fleet Supervisor", "Delivery Manager",
-               "Delivery Analyst", "System Manager")
+@capability_required(roles.VIEW_REPORTS)
 def fleet_performance(frm=None, to=None, vehicle_type=None, **filters):
     """Fleet KPIs: utilization, fuel, maintenance, cost per delivery."""
     frm, to = _base_date_range(frm, to)
@@ -379,8 +377,7 @@ def fleet_performance(frm=None, to=None, vehicle_type=None, **filters):
 
 @frappe.whitelist()
 @jwt_required
-@role_required("Delivery Manager", "Delivery Dispatcher", "Delivery Supervisor",
-               "Delivery Analyst", "System Manager")
+@capability_required(roles.VIEW_REPORTS)
 def operational_efficiency(frm=None, to=None, **filters):
     """Operational efficiency metrics from timestamps."""
     frm, to = _base_date_range(frm, to)
@@ -462,8 +459,7 @@ def operational_efficiency(frm=None, to=None, **filters):
 
 @frappe.whitelist()
 @jwt_required
-@role_required("Delivery Manager", "Delivery Dispatcher", "Delivery Supervisor",
-               "Delivery Analyst", "System Manager")
+@capability_required(roles.VIEW_REPORTS)
 def geographic_analytics(frm=None, to=None, **filters):
     """Zone-level delivery analytics + rider locations for the map."""
     frm, to = _base_date_range(frm, to)
@@ -552,8 +548,7 @@ def geographic_analytics(frm=None, to=None, **filters):
 
 @frappe.whitelist()
 @jwt_required
-@role_required("Delivery Manager", "Delivery Dispatcher", "Delivery Supervisor",
-               "Delivery Analyst", "System Manager")
+@capability_required(roles.VIEW_REPORTS)
 def delivery_trends(frm=None, to=None, group_by="day", **filters):
     """Time-series delivery trends for charts."""
     frm, to = _base_date_range(frm, to)
@@ -581,8 +576,7 @@ def delivery_trends(frm=None, to=None, group_by="day", **filters):
 
 @frappe.whitelist()
 @jwt_required
-@role_required("Delivery Manager", "Delivery Dispatcher", "Delivery Supervisor",
-               "Delivery Analyst", "System Manager")
+@capability_required(roles.VIEW_REPORTS)
 def sla_compliance(frm=None, to=None, **filters):
     frm, to = _base_date_range(frm, to)
     rows = frappe.db.sql(
@@ -600,8 +594,7 @@ def sla_compliance(frm=None, to=None, **filters):
 
 @frappe.whitelist()
 @jwt_required
-@role_required("Delivery Manager", "Delivery Dispatcher", "Delivery Supervisor",
-               "Delivery Analyst", "System Manager")
+@capability_required(roles.VIEW_REPORTS)
 def fuel_trends(frm=None, to=None, **filters):
     frm, to = _base_date_range(frm, to)
     rows = frappe.db.sql(
@@ -619,8 +612,7 @@ def fuel_trends(frm=None, to=None, **filters):
 
 @frappe.whitelist()
 @jwt_required
-@role_required("Delivery Manager", "Delivery Dispatcher", "Delivery Supervisor",
-               "Delivery Analyst", "System Manager")
+@capability_required(roles.VIEW_REPORTS)
 def status_distribution(frm=None, to=None, **filters):
     frm, to = _base_date_range(frm, to)
     rows = frappe.db.sql(
@@ -637,8 +629,7 @@ def status_distribution(frm=None, to=None, **filters):
 
 @frappe.whitelist()
 @jwt_required
-@role_required("Delivery Manager", "Delivery Dispatcher", "Delivery Supervisor",
-               "Delivery Analyst", "System Manager")
+@capability_required(roles.VIEW_REPORTS)
 def dashboard_summary(frm=None, to=None, **filters):
     """Single-call aggregate for the main dashboard."""
     kpis = executive_kpis(frm=frm, to=to, **filters)

@@ -118,7 +118,9 @@ The method name really is spelled `user_logn`. No auth.
       "username": "rider.a",
       "email": "rider.a@example.com",
       "full_name": "Rider A",
-      "roles": ["Delivery Rider"],
+      "roles": ["Driver"],
+      "role_labels": ["Driver"],
+      "capabilities": ["use_rider_app"],
       "last_login": "2026-12-04 14:20:00",
       "mobile_no": null,
       "phone": null,
@@ -130,6 +132,12 @@ The method name really is spelled `user_logn`. No auth.
   "sid": "…"
 }
 ```
+
+- `role_labels` / `capabilities`: the PRD role names and what the user may
+  do. A rider has `["use_rider_app"]`; check that, not role names. The
+  `Delivery Rider` role was replaced by `Driver` (Feature M).
+- Drivers get tokens but no desk session: `sid` is not returned for them.
+  Signing in without `use_jwt` (legacy API keys) is refused for drivers.
 
 **Wrong user or password.** Taken from the code, not captured. The status
 code is not 401, so check `success_key`:

@@ -3,9 +3,9 @@
 // The server refuses this outside developer mode and for other roles.
 frappe.ui.form.on("Delivery Job", {
 	refresh(frm) {
-		const staff = ["Delivery Dispatcher", "Delivery Supervisor", "Delivery Manager", "System Manager"];
 		if (frm.is_new() || frm.doc.status !== "Arrived" || !frappe.boot.developer_mode) return;
-		if (!staff.some((r) => frappe.user.has_role(r))) return;
+		// Capabilities from ledgerctrl/roles.py (boot: roles.extend_bootinfo).
+		if (!(frappe.boot.ledgerctrl_capabilities || []).includes("dispatch")) return;
 		frappe.call({
 			method: "ledgerctrl.ledgerctrl.doctype.delivery_otp.delivery_otp.get_dev_delivery_otp",
 			args: { delivery_job: frm.doc.name },

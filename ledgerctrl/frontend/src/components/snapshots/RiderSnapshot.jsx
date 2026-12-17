@@ -32,7 +32,7 @@ function periodRange(key) {
 }
 
 export default function RiderSnapshot({ open, riderName, liveRider, onClose, onExpandMap }) {
-  const { hasRole } = useAuth()
+  const { can } = useAuth()
   const navigate = useNavigate()
   const [snap, setSnap] = useState(null)
   const [loading, setLoading] = useState(false)
@@ -49,7 +49,7 @@ export default function RiderSnapshot({ open, riderName, liveRider, onClose, onE
   const [reloadKey, setReloadKey] = useState(0)
   const fleetOpts = useFleetOptions()
 
-  const canManage = hasRole('Delivery Manager', 'Delivery Dispatcher', 'Delivery Supervisor', 'System Manager', 'Fleet Manager')
+  const canManage = can('dispatch')
 
   useEffect(() => {
     if (!open || !riderName) return

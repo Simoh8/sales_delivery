@@ -31,7 +31,7 @@ class TestReassignDelivery(IntegrationTestCase):
         frappe.db.set_single_value("Delivery Settings", "allow_multiple_active_deliveries", 0)
         cls.user_a, cls.rider_a = cls._make_rider("a")
         cls.user_b, cls.rider_b = cls._make_rider("b")
-        cls.dispatcher = cls._make_user("dispatcher", "Delivery Dispatcher")
+        cls.dispatcher = cls._make_user("dispatcher", "Dispatcher")
         cls.analyst = cls._make_user("analyst", "Delivery Analyst")
         cls.customer = frappe.get_doc({
             "doctype": "Customer", "customer_name": f"Reassign Cust {cls.tag}",
@@ -61,7 +61,7 @@ class TestReassignDelivery(IntegrationTestCase):
 
     @classmethod
     def _make_rider(cls, key):
-        user = cls._make_user(key, "Delivery Rider")
+        user = cls._make_user(key, "Driver")
         emp = frappe.get_doc({
             "doctype": "Employee", "first_name": "RS", "last_name": f"{key}-{cls.tag}",
             "company": cls.company, "status": "Active",

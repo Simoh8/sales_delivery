@@ -149,7 +149,7 @@
    "delete": 1
   },
   {
-   "role": "Delivery Manager",
+   "role": "Logistics Manager",
    "read": 1,
    "report": 1,
    "export": 1,
@@ -159,15 +159,7 @@
    "create": 1
   },
   {
-   "role": "Delivery Supervisor",
-   "read": 1,
-   "report": 1,
-   "export": 1,
-   "print": 1,
-   "email": 1
-  },
-  {
-   "role": "Delivery Dispatcher",
+   "role": "Dispatcher",
    "read": 1,
    "report": 1,
    "export": 1,

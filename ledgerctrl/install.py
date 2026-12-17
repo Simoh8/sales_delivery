@@ -180,17 +180,15 @@ def create_fleet_registration_fields():
 
 
 def create_roles():
-    roles = [
-        "Delivery Manager",
-        "Delivery Dispatcher",
-        "Delivery Supervisor",
-        "Delivery Rider",
-        "Fleet Manager",
-        "Fleet Supervisor",
-        "Delivery Analyst",
-    ]
-    for role in roles:
+    """The PRD's roles (ledgerctrl.ledgerctrl.roles). Driver has no desk access:
+    drivers use the rider app only."""
+    from ledgerctrl.ledgerctrl import roles
+
+    for role in roles.APP_ROLES:
+        desk = 0 if role == roles.DRIVER else 1
         if not frappe.db.exists("Role", role):
-            frappe.get_doc({"doctype": "Role", "role_name": role, "desk_access": 1}).insert(
+            frappe.get_doc({"doctype": "Role", "role_name": role, "desk_access": desk}).insert(
                 ignore_permissions=True
             )
+        elif frappe.db.get_value("Role", role, "desk_access") != desk:
+            frappe.db.set_value("Role", role, "desk_access", desk)

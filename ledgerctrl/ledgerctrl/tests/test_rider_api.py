@@ -35,7 +35,7 @@ class TestRiderApi(IntegrationTestCase):
         cls.user_b, cls.emp_b, cls.rider_b = cls._make_rider("b")
         # Rider C is only used by the phone-fallback test, which adds jobs.
         cls.user_c, cls.emp_c, cls.rider_c = cls._make_rider("c")
-        cls.office_user = cls._make_user("office", "Delivery Dispatcher")
+        cls.office_user = cls._make_user("office", "Dispatcher")
 
         cls.customer = cls._make_customer("Phone Cust")
         cls.address = cls._make_address(cls.customer, phone="+254711000003")
@@ -75,7 +75,7 @@ class TestRiderApi(IntegrationTestCase):
 
     @classmethod
     def _make_rider(cls, key):
-        user = cls._make_user(key, "Delivery Rider")
+        user = cls._make_user(key, "Driver")
         emp = frappe.get_doc({
             "doctype": "Employee",
             "first_name": "Rider",

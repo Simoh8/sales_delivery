@@ -87,9 +87,8 @@ stateDiagram-v2
 | Failed | Pending Dispatch | Dispatcher, Manager (re-attempt) | The next trip records a new Delivery Attempt. |
 
 - **Terminal statuses:** Delivered, Partially Delivered, Returned and Cancelled.
-- **Roles:**
-  - Dispatcher = `Delivery Dispatcher` or `Delivery Supervisor`. Manager = `Delivery Manager` or `System Manager`, and can do anything a dispatcher can.
-  - The PRD's "Logistics Manager" maps to `Delivery Manager` (*inferred*).
+- **Roles** (see "Roles and access" below):
+  - Dispatcher = the `Dispatcher` role. Manager = `Logistics Manager` or `System Manager`, and can do anything a dispatcher can.
   - A `System` actor exists for Administrator only (demo data, patches, test fixtures). It still follows the table and can't reach Delivered without proof of delivery.
 - **Timestamps** (server time):
 
@@ -240,6 +239,21 @@ The patch `ledgerctrl.patches.retail_lifecycle_statuses` converts existing data:
 | Ready | Draft |
 | Dispatched | Assigned |
 | Draft, In Progress, Completed, Cancelled | Unchanged |
+
+## Roles and access (Feature M)
+
+The PRD's four roles, plus one optional reporting role. Every check goes through `ledgerctrl/ledgerctrl/roles.py`: code asks for a **capability**, never a role name. The Command Center gets the same capabilities from `command_center_api.get_session_context` (and the login responses); desk forms get them in `frappe.boot.ledgerctrl_capabilities`.
+
+| PRD role | Frappe role | Capabilities |
+|---|---|---|
+| System Administrator | `System Manager` | all except `use_rider_app` |
+| Logistics Manager | `Logistics Manager` | `view_command_center`, `dispatch`, `manage_fleet`, `hand_out_equipment`, `manage_equipment`, `edit_settings`, `view_reports` |
+| Dispatcher | `Dispatcher` | `view_command_center`, `dispatch`, `hand_out_equipment`, `view_reports` |
+| Driver | `Driver` | `use_rider_app` (rider app only; no desk) |
+| (optional reporting) | `Delivery Analyst` | `view_command_center`, `view_reports` (read-only) |
+
+- **Old roles (deprecated):** `Delivery Dispatcher`, `Delivery Supervisor`, `Delivery Rider` and `Fleet Supervisor` stay installed but grant nothing. `Delivery Manager` and `Fleet Manager` are ERPNext's own roles: they keep their ERPNext permissions but grant nothing in ledgerctrl. The patch `migrate_to_prd_roles` gave each holder the new role: Delivery Manager and Fleet Manager → Logistics Manager; Delivery Dispatcher, Delivery Supervisor and Fleet Supervisor → Dispatcher; Delivery Rider → Driver. New riders registered in the Command Center get `Driver`.
+- Endpoints check roles live (`capability_required`), not from the JWT claims, so a role change applies at once.
 
 ## PRD terms
 

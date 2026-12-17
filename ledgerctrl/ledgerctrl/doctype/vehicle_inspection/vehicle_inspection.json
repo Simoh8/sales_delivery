@@ -167,7 +167,7 @@
    "email": 1,
    "print": 1,
    "read": 1,
-   "role": "Delivery Rider",
+   "role": "Driver",
    "write": 1
   },
   {
@@ -177,7 +177,7 @@
    "print": 1,
    "read": 1,
    "report": 1,
-   "role": "Fleet Manager",
+   "role": "Logistics Manager",
    "share": 1,
    "write": 1
   },
@@ -186,13 +186,8 @@
    "email": 1,
    "print": 1,
    "read": 1,
-   "role": "Fleet Supervisor",
+   "role": "Dispatcher",
    "write": 1
-  },
-  {
-   "read": 1,
-   "report": 1,
-   "role": "Delivery Manager"
   },
   {
    "read": 1,

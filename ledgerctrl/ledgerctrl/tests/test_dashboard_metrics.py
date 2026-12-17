@@ -51,7 +51,7 @@ class TestDashboardMetrics(IntegrationTestCase):
         key = uuid.uuid4().hex[:5]
         user = frappe.get_doc({
             "doctype": "User", "email": f"dash-{key}-{cls.tag}@example.com", "first_name": "Dash",
-            "send_welcome_email": 0, "roles": [{"role": "Delivery Rider"}],
+            "send_welcome_email": 0, "roles": [{"role": "Driver"}],
         }).insert(ignore_permissions=True).name
         emp = frappe.get_doc({
             "doctype": "Employee", "first_name": "Dash", "last_name": f"{key}-{cls.tag}",

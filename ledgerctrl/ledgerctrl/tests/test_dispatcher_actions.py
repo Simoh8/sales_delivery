@@ -47,14 +47,14 @@ class TestDispatcherActions(IntegrationTestCase):
             or frappe.db.get_value("Company", {}, "name")
         )
         frappe.db.set_single_value("Delivery Settings", "allow_multiple_active_deliveries", 1)
-        cls.dispatcher = cls._user("disp", "Delivery Dispatcher")
+        cls.dispatcher = cls._user("disp", "Dispatcher")
         cls.analyst = cls._user("analyst", "Delivery Analyst")
         cls.customer = frappe.get_doc({
             "doctype": "Customer", "customer_name": f"Act Cust {cls.tag}", "customer_type": "Individual",
             "customer_group": frappe.db.get_value("Customer Group", {"is_group": 0}, "name"),
             "territory": frappe.db.get_value("Territory", {"is_group": 0}, "name"),
         }).insert(ignore_permissions=True).name
-        user = cls._user("rider", "Delivery Rider")
+        user = cls._user("rider", "Driver")
         emp = frappe.get_doc({
             "doctype": "Employee", "first_name": "Act", "last_name": cls.tag, "company": cls.company,
             "status": "Active", "gender": frappe.db.get_value("Gender", {}, "name") or "Male",

@@ -54,7 +54,7 @@ class TestRiderBoardGroups(IntegrationTestCase):
         key = f"g{self.n}"
         user = frappe.get_doc({
             "doctype": "User", "email": f"bg-{key}-{self.tag}@example.com", "first_name": f"BG {key}",
-            "send_welcome_email": 0, "roles": [{"role": "Delivery Rider"}],
+            "send_welcome_email": 0, "roles": [{"role": "Driver"}],
         }).insert(ignore_permissions=True).name
         emp = frappe.get_doc({
             "doctype": "Employee", "first_name": "BG", "last_name": f"{key}-{self.tag}",

@@ -241,23 +241,18 @@
    "email": 1,
    "print": 1,
    "read": 1,
-   "role": "Delivery Rider",
+   "role": "Driver",
    "write": 1
   },
   {
    "read": 1,
    "report": 1,
-   "role": "Delivery Dispatcher"
+   "role": "Dispatcher"
   },
   {
    "read": 1,
    "report": 1,
-   "role": "Delivery Manager"
-  },
-  {
-   "read": 1,
-   "report": 1,
-   "role": "Delivery Supervisor"
+   "role": "Logistics Manager"
   },
   {
    "read": 1,

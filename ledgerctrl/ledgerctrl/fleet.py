@@ -117,11 +117,10 @@ def change_rider_status(rider, status, actor_role):
 
 # --- details for the Command Center ------------------------------------------------
 
-EDITOR_ROLES = ("Delivery Manager", "System Manager")
-
-
 def can_manage_fleet(user=None):
-    return bool(set(frappe.get_roles(user)) & set(EDITOR_ROLES))
+    from ledgerctrl.ledgerctrl import roles
+
+    return roles.can(roles.MANAGE_FLEET, user)
 
 
 def rider_details(rider):

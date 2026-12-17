@@ -52,7 +52,7 @@ class TestDeliveryJobsFromDN(IntegrationTestCase):
             "phone_nos": [{"phone": "+254700111222", "is_primary_mobile_no": 1}],
             "links": [{"link_doctype": "Customer", "link_name": cls.customer}],
         }).insert(ignore_permissions=True).name
-        cls.dispatcher = cls._user("dispatcher", ["Delivery Dispatcher", "Stock User"])
+        cls.dispatcher = cls._user("dispatcher", ["Dispatcher", "Stock User"])
         cls.analyst = cls._user("analyst", ["Delivery Analyst"])
         cls.stock_manager = cls._user("stock", ["Stock Manager", "Stock User", "Sales User"])
 

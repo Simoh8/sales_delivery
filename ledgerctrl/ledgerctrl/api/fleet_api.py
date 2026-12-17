@@ -1,6 +1,6 @@
 """Register and edit riders and vehicles from the Command Center (Feature G).
 
-Writes: Delivery Manager / System Manager only. Reads: Command Center roles.
+Writes: roles.MANAGE_FLEET (Logistics Manager / System Manager). Reads: Command Center roles.
 Every write takes an allow-listed {field: value} object (JSON); any other key
 refuses the call. Rules live in ledgerctrl.fleet and ledgerctrl.runs.
 """
@@ -18,10 +18,9 @@ from ledgerctrl.ledgerctrl import fleet
 from ledgerctrl.ledgerctrl import lifecycle as lc
 from ledgerctrl.ledgerctrl import runs
 from ledgerctrl.ledgerctrl.api import command_center_api as cc
-from ledgerctrl.ledgerctrl.api.decorators import jwt_required, role_required
+from ledgerctrl.ledgerctrl import roles
+from ledgerctrl.ledgerctrl.api.decorators import capability_required, jwt_required
 
-READ_ROLES = cc.MANAGER_ROLES
-RIDER_ROLE = "Delivery Rider"
 PHOTO_TYPES = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}
 MAX_PHOTO_BYTES = 5 * 1024 * 1024
 SETTABLE_VEHICLE_STATUSES = [runs.VEHICLE_AVAILABLE, runs.VEHICLE_MAINTENANCE, runs.VEHICLE_INACTIVE]
@@ -29,9 +28,7 @@ SETTABLE_VEHICLE_STATUSES = [runs.VEHICLE_AVAILABLE, runs.VEHICLE_MAINTENANCE, r
 
 def _require_editor():
     cc._manager_guard()
-    if not fleet.can_manage_fleet():
-        frappe.local.response.http_status_code = 403
-        frappe.throw(_("Only Delivery Managers can register or edit riders and vehicles"), frappe.PermissionError)
+    roles.require(roles.MANAGE_FLEET)
 
 
 def _values(values, allowed):
@@ -90,7 +87,7 @@ def _save_photo(rider, data_url):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*READ_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def get_fleet_form_options():
     """Choices for the Add/Edit rider and vehicle forms."""
     cc._manager_guard()
@@ -115,7 +112,7 @@ def get_fleet_form_options():
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*READ_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def get_rider_details(rider):
     cc._manager_guard()
     if not frappe.db.exists("Rider Profile", rider):
@@ -125,7 +122,7 @@ def get_rider_details(rider):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*READ_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def get_vehicle_details(vehicle):
     cc._manager_guard()
     if not frappe.db.exists("Vehicle", vehicle):
@@ -147,9 +144,9 @@ def _outgoing_email():
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*READ_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def create_rider(values):
-    """Register a rider: the User (Delivery Rider role), the Employee linked
+    """Register a rider: the User (Driver role), the Employee linked
     to it and the Rider Profile, all or nothing.
 
     Login: a welcome email with a set-password link when an outgoing email
@@ -186,7 +183,7 @@ def create_rider(values):
         user = frappe.get_doc({
             "doctype": "User", "email": email, "first_name": v["first_name"], "last_name": v.get("last_name"),
             "mobile_no": v.get("mobile_number") or None, "send_welcome_email": 1 if send_email else 0,
-            "roles": [{"role": RIDER_ROLE}],
+            "roles": [{"role": roles.DRIVER}],
         }).insert(ignore_permissions=True)
         temp_password = None
         if not send_email:
@@ -226,7 +223,7 @@ def create_rider(values):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*READ_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def update_rider(rider, values):
     """Edit a rider. status follows fleet.change_rider_status: leaving Active
     is refused while they hold goods, unassigns their Assigned/Accepted jobs
@@ -316,7 +313,7 @@ def _vehicle_updates(v, current_status=None, vehicle=None):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*READ_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def create_vehicle(values):
     """Register a vehicle (ERPNext Vehicle, named by its plate)."""
     _require_editor()
@@ -340,7 +337,7 @@ def create_vehicle(values):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*READ_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def update_vehicle(vehicle, values):
     """Edit a vehicle. The plate is its name and can't change here; status
     can be Available, Maintenance or Inactive, and doesn't change while the

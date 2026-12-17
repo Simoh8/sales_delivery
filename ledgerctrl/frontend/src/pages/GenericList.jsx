@@ -33,7 +33,7 @@ export default function GenericList({ configKey }) {
   const [searchParams, setSearchParams] = useSearchParams()
   const urlQ = searchParams.get('q') || ''
   const navigate = useNavigate()
-  const { hasRole } = useAuth()
+  const { can } = useAuth()
 
   // Optional tabs (cfg.tabs): the active one comes from ?tab=… . Without it,
   // cfg.defaultTab = {prefer, fallback} opens `prefer` if it has any rows.
@@ -154,7 +154,7 @@ export default function GenericList({ configKey }) {
               className="h-8 w-52 rounded-md border border-slate-200 px-2.5 text-xs outline-none focus:border-sky-400"
             />
           )}
-          {cfg.newAction && hasRole(...cfg.newAction.roles) && (
+          {cfg.newAction && can(cfg.newAction.cap) && (
             <button onClick={() => navigate(cfg.newAction.to)}
               className="h-8 rounded-md bg-slate-900 px-3 text-xs font-medium text-white hover:bg-slate-700">
               {cfg.newAction.label}

@@ -56,8 +56,6 @@ DISPATCHER = "Dispatcher"
 MANAGER = "Manager"
 SYSTEM = "System"  # Administrator only: demo data, patches, fixtures
 
-DISPATCHER_ROLES = {"Delivery Dispatcher", "Delivery Supervisor"}
-MANAGER_ROLES = {"Delivery Manager", "System Manager"}
 _STAFF = (DISPATCHER, MANAGER)
 
 # (from, to) -> actor roles allowed. SYSTEM may perform any listed transition.
@@ -186,12 +184,11 @@ def validate_transition(old_status, new_status, actor_role):
 
 def staff_actor_role(user=None):
     """Manager or Dispatcher for the user, from their roles (None if neither)."""
-    roles = set(frappe.get_roles(user or frappe.session.user))
-    if roles & MANAGER_ROLES:
-        return MANAGER
-    if roles & DISPATCHER_ROLES:
-        return DISPATCHER
-    return None
+    from ledgerctrl.ledgerctrl import roles
+
+    if not roles.can(roles.DISPATCH, user):
+        return None
+    return MANAGER if roles.is_manager(user) else DISPATCHER
 
 
 def require_staff_actor_role():
@@ -242,11 +239,12 @@ def user_can_act_as(actor_role, job, user=None):
         return user == "Administrator" or bool(frappe.flags.get("ledgerctrl_system_actor"))
     if actor_role == RIDER:
         return rider_owns_job(job, rider_for_user(user))
-    roles = set(frappe.get_roles(user))
+    from ledgerctrl.ledgerctrl import roles
+
     if actor_role == MANAGER:
-        return bool(roles & MANAGER_ROLES)
+        return roles.is_manager(user)
     if actor_role == DISPATCHER:
-        return bool(roles & (DISPATCHER_ROLES | MANAGER_ROLES))
+        return roles.can(roles.DISPATCH, user)
     return False
 
 

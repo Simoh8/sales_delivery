@@ -1,9 +1,9 @@
 """Delivery equipment in the Command Center (Feature H).
 
-Reads: Command Center roles. Register and edit details: Delivery Manager /
-System Manager. Actions (ledgerctrl.assets.change_asset): Assign, Return,
-Transfer, Report damage, Report missing by dispatchers, supervisors and
-managers; Send for repair, Repair complete and Retire by managers only.
+Reads: roles.VIEW_COMMAND_CENTER. Register and edit details:
+roles.MANAGE_EQUIPMENT. Actions (ledgerctrl.assets.change_asset): Assign,
+Return, Transfer, Report damage, Report missing need roles.HAND_OUT_EQUIPMENT;
+Send for repair, Repair complete and Retire need roles.MANAGE_EQUIPMENT.
 """
 
 import json
@@ -14,9 +14,9 @@ from frappe.utils import cint
 
 from ledgerctrl.ledgerctrl import assets
 from ledgerctrl.ledgerctrl.api import command_center_api as cc
-from ledgerctrl.ledgerctrl.api.decorators import jwt_required, role_required
+from ledgerctrl.ledgerctrl import roles
+from ledgerctrl.ledgerctrl.api.decorators import capability_required, jwt_required
 
-READ_ROLES = cc.MANAGER_ROLES
 DETAIL_FIELDS = {"asset_code", "asset_name", "asset_type", "company", "serial_number", "erpnext_asset", "notes"}
 
 
@@ -34,11 +34,9 @@ def _values(values, allowed):
     return {k: (v.strip() if isinstance(v, str) else v) or None for k, v in values.items()}
 
 
-def _require(roles, message):
+def _require(capability):
     cc._manager_guard()
-    if not set(frappe.get_roles()) & set(roles):
-        frappe.local.response.http_status_code = 403
-        frappe.throw(message, frappe.PermissionError)
+    roles.require(capability)
 
 
 def _names(doctype, field, values):
@@ -64,12 +62,12 @@ def asset_payload(name):
         h["handed_over_by_name"] = frappe.utils.get_fullname(h.handed_over_by) if h.handed_over_by else None
     return dict(a, assigned_rider_name=riders.get(a.assigned_rider), history=history,
                 actions=assets.allowed_actions(a),
-                can_edit=bool(set(frappe.get_roles()) & set(assets.MANAGER_ROLES)))
+                can_edit=roles.can(roles.MANAGE_EQUIPMENT))
 
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*READ_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def get_asset(asset):
     """An asset, its holder, the actions the caller may take and its full handover history."""
     cc._manager_guard()
@@ -80,7 +78,7 @@ def get_asset(asset):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*READ_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def get_asset_options():
     """Choices for the equipment forms and filters."""
     cc._manager_guard()
@@ -94,18 +92,18 @@ def get_asset_options():
         "vehicles": frappe.get_all("Vehicle", fields=["name", "license_plate", "vehicle_type"], order_by="name asc"),
         "companies": frappe.get_all("Company", pluck="name"),
         "default_company": frappe.defaults.get_user_default("Company"),
-        "can_create": bool(set(frappe.get_roles()) & set(assets.MANAGER_ROLES)),
-        "can_act": bool(set(frappe.get_roles()) & set(assets.STAFF_ROLES)),
+        "can_create": roles.can(roles.MANAGE_EQUIPMENT),
+        "can_act": roles.can(roles.HAND_OUT_EQUIPMENT),
     }
 
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*READ_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def create_asset(values):
-    """Register equipment (Delivery Manager / System Manager). It starts
+    """Register equipment (roles.MANAGE_EQUIPMENT). It starts
     Available and Good, with a "Register" history row."""
-    _require(assets.MANAGER_ROLES, _("Only Delivery Managers can register equipment"))
+    _require(roles.MANAGE_EQUIPMENT)
     v = _values(values, DETAIL_FIELDS)
     for key, label in (("asset_code", "Asset code"), ("asset_name", "Asset name"), ("asset_type", "Asset type")):
         if not v.get(key):
@@ -120,11 +118,11 @@ def create_asset(values):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*READ_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def update_asset(asset, values):
     """Edit an asset's details (not its status, condition or holder: those
-    change through asset_action). Delivery Manager / System Manager."""
-    _require(assets.MANAGER_ROLES, _("Only Delivery Managers can edit equipment"))
+    change through asset_action). roles.MANAGE_EQUIPMENT."""
+    _require(roles.MANAGE_EQUIPMENT)
     v = _values(values, DETAIL_FIELDS - {"asset_code"})
     doc = frappe.get_doc("Delivery Asset", asset)
     if "asset_name" in v and not v["asset_name"]:
@@ -137,16 +135,15 @@ def update_asset(asset, values):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*READ_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def asset_action(asset, action, rider=None, vehicle=None, condition=None, reason=None, confirm=0):
     """Assign / Return / Transfer / Report damage / Report missing /
     Send for repair / Repair complete / Retire (assets.change_asset).
     Assigning a Damaged asset returns {needs_confirmation, message} until
     called with confirm=1."""
-    _require(assets.STAFF_ROLES, _("Only dispatchers and delivery managers can hand out equipment"))
-    if action in assets.MANAGER_ACTIONS and not set(frappe.get_roles()) & set(assets.MANAGER_ROLES):
-        frappe.local.response.http_status_code = 403
-        frappe.throw(_("Only Delivery Managers can {0}").format(action.lower()), frappe.PermissionError)
+    _require(roles.HAND_OUT_EQUIPMENT)
+    if action in assets.MANAGER_ACTIONS:
+        roles.require(roles.MANAGE_EQUIPMENT, _("Only logistics managers can {0}").format(action.lower()))
     if not frappe.db.exists("Delivery Asset", asset):
         frappe.throw(_("Delivery Asset {0} not found").format(asset), frappe.DoesNotExistError)
     result = assets.change_asset(asset, action, rider=rider or None, vehicle=vehicle or None,

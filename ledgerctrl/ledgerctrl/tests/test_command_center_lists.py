@@ -57,7 +57,7 @@ class TestCommandCenterLists(IntegrationTestCase):
         }).insert(ignore_permissions=True).name
         user = frappe.get_doc({
             "doctype": "User", "email": f"list-rider-{cls.tag}@example.com", "first_name": "List",
-            "send_welcome_email": 0, "roles": [{"role": "Delivery Rider"}],
+            "send_welcome_email": 0, "roles": [{"role": "Driver"}],
         }).insert(ignore_permissions=True).name
         emp = frappe.get_doc({
             "doctype": "Employee", "first_name": "List", "last_name": cls.tag, "company": cls.company,

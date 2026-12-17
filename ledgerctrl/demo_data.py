@@ -19,6 +19,8 @@ import random
 from datetime import timedelta
 
 import frappe
+
+from ledgerctrl.ledgerctrl import roles as app_roles
 from frappe.utils import (
     add_days,
     add_to_date,
@@ -323,7 +325,7 @@ def ensure_riders(company, vehicles, zones):
     for i, d in enumerate(RIDER_DEFS):
         idx = i + 1
         email = f"rider{idx}@demo.ledgerctrl"
-        ensure_user(email, d["first"], d["last"], ["Delivery Rider"], d["phone"])
+        ensure_user(email, d["first"], d["last"], [app_roles.DRIVER], d["phone"])
 
         employee = None
         if not d.get("contractor"):
@@ -401,7 +403,7 @@ def ensure_drivers(company, vehicles, zones):
     for i, d in enumerate(DRIVER_DEFS):
         idx = i + 1
         email = f"driver{idx}@demo.ledgerctrl"
-        ensure_plain_user(email, d["first"], d["last"], ["Driver", "Delivery User"])
+        ensure_plain_user(email, d["first"], d["last"], [app_roles.DRIVER, "Delivery User"])
         employee = None
         if not d.get("contractor"):
             employee = ensure_employee(

@@ -13,3 +13,4 @@ ledgerctrl.patches.backfill_pod_delivery_fields
 ledgerctrl.patches.create_delivery_note_delivery_fields
 ledgerctrl.patches.create_vehicle_run_fields
 ledgerctrl.patches.create_fleet_registration_fields
+ledgerctrl.patches.migrate_to_prd_roles

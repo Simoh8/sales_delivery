@@ -3,8 +3,9 @@
 Known issues we've chosen not to fix yet.
 
 - **`avg_stops_per_trip` reports the wrong value.** `ledgerctrl/ledgerctrl/api/analytics_api.py:454` returns `avg_stops_per_trip`, but the value comes from `AVG(waiting_duration)` over completed Delivery Job Stops (query at lines 432–436). So the Command Center's Analytics "Stops/trip" tile (`frontend/src/pages/Analytics.jsx:139`) shows average waiting minutes, not stops per trip. The query also ignores the report's date range.
-- **Rider endpoints should also require the Delivery Rider role (roles/permissions feature).** `rider_api` and `delivery_ops_api` only check that the user has an Active Rider Profile (`_require_rider`). They never check the `Delivery Rider` role.
-- **JWT login also creates a Frappe session via `post_login`; review.** `login_api.user_logn` calls `LoginManager.post_login()` even when `use_jwt=1`, so every app login leaves an unused desk session.
+- **Rider endpoints should also require the Driver role** (`roles.USE_RIDER_APP`). `rider_api` and `delivery_ops_api` only check that the user has an Active Rider Profile (`_require_rider`).
+- **JWT login also creates a Frappe session via `post_login` for staff.** For drivers the session is ended straight away (Feature M); Command Center logins still leave an unused desk session.
+- **Frozen scheduler tasks allocate ToDos to role names** (`ledgerctrl/tasks.py`: missing clock-ins, maintenance due, document expiries, overdue deliveries). `ToDo.allocated_to` is a User, so these use the old role names and don't reach anyone; fix or drop them with the frozen modules.
 - **Create a Sales Return for undelivered quantities** (ERPNext sales process; never modify the original Delivery Note). Partially Delivered jobs record the undelivered quantities, but stock and invoicing still reflect the full Delivery Note.
 - **Riders can read Pending Dispatch Delivery Jobs** through the Employee user-permission quirk: jobs with no driver aren't restricted. Fix in roles/permissions (Feature M).
 - **Remove the legacy Delivery Note OTP custom fields** (`custom_otp_code`, `custom_user_otp`, `custom_otp_verified`): hidden, read-only and cleared since Feature J part 1. Drop them and the `create_delivery_note_otp_fields` patch together.

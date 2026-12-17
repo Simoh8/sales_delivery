@@ -15,7 +15,7 @@ import { Package, MapPin, User, Truck, Route as RouteIcon, Camera, FileCheck } f
 import { Link } from 'react-router-dom'
 
 export default function DeliverySnapshot({ open, jobName, onClose }) {
-  const { hasRole } = useAuth()
+  const { can } = useAuth()
   const [snap, setSnap] = useState(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
@@ -31,7 +31,7 @@ export default function DeliverySnapshot({ open, jobName, onClose }) {
   // Reassign only before the rider leaves with the goods.
   const canReassign = ['Assigned', 'Accepted'].includes(snap?.job?.status)
   // Server also checks: dispatcher, supervisor or manager roles only.
-  const canOverride = hasRole('Delivery Manager', 'Delivery Dispatcher', 'Delivery Supervisor', 'System Manager')
+  const canOverride = can('dispatch')
   // Dispatcher actions the job's status allows (the server checks the same).
   const actions = canOverride ? Object.keys(JOB_ACTIONS).filter(k => JOB_ACTIONS[k].from.includes(snap?.job?.status)) : []
 

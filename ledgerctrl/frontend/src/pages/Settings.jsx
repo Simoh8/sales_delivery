@@ -1,4 +1,4 @@
-// Delivery Settings: the MVP settings, grouped. Delivery Managers and System
+// Delivery Settings: the MVP settings, grouped. Logistics Managers and System
 // Managers can edit and save (command_center_api.update_delivery_settings);
 // everyone else sees them read-only. Frozen settings stay in desk only.
 import { useEffect, useRef, useState } from 'react'
@@ -85,7 +85,7 @@ export default function Settings() {
         <div>
           <h2 className="text-sm font-semibold text-slate-900">Delivery Settings</h2>
           <p className="text-xs text-slate-400">
-            {edit ? 'Changes apply to new deliveries straight away.' : 'Read-only: only Delivery Managers can change these.'}
+            {edit ? 'Changes apply to new deliveries straight away.' : 'Read-only: only logistics managers can change these.'}
           </p>
         </div>
         {edit && (

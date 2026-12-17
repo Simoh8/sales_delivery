@@ -67,7 +67,7 @@ class TestRiderApiContract(IntegrationTestCase):
         user = frappe.get_doc({
             "doctype": "User", "email": f"rc-{key}-{cls.tag}@example.com",
             "first_name": f"RC {key}", "send_welcome_email": 0,
-            "roles": [{"role": "Delivery Rider"}],
+            "roles": [{"role": "Driver"}],
         }).insert(ignore_permissions=True).name
         emp = frappe.get_doc({
             "doctype": "Employee", "first_name": "RC", "last_name": f"{key}-{cls.tag}",

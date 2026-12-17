@@ -1,15 +1,9 @@
 import frappe
 
-RIDER_ROLE = "Delivery Rider"
-MANAGER_ROLES = {
-    "System Manager",
-    "Delivery Manager",
-    "Delivery Dispatcher",
-    "Delivery Supervisor",
-    "Fleet Manager",
-    "Fleet Supervisor",
-    "Delivery Analyst",
-}
+from ledgerctrl.ledgerctrl import roles as app_roles
+
+RIDER_ROLE = app_roles.DRIVER
+MANAGER_ROLES = set(app_roles.STAFF_ROLES)
 
 
 def _roles(user):
@@ -159,9 +153,6 @@ def rider_document_query_conditions(user):
 
 def fuel_log_query_conditions(user):
     if _is_manager(user):
-        return ""
-    roles = _roles(user)
-    if roles & {"Fleet Manager", "Fleet Supervisor"}:
         return ""
     if not _is_rider(user):
         return ""

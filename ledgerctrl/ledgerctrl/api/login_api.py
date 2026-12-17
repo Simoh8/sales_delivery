@@ -3,6 +3,7 @@ import frappe.auth
 import json
 from frappe.utils import now
 from frappe import _  # ✅ REQUIRED for frappe.throw to work
+from ledgerctrl.ledgerctrl import roles as app_roles
 from ledgerctrl.ledgerctrl.api.jwt_auth import (
     generate_access_token,
     generate_refresh_token,
@@ -19,6 +20,12 @@ def _as_bool(value):
     if isinstance(value, str):
         return value.strip().lower() in ("1", "true", "yes", "on")
     return bool(value)
+
+
+def _access(user):
+    """PRD role labels and ledgerctrl capabilities (ledgerctrl/roles.py), so
+    clients never test role names themselves."""
+    return {"role_labels": app_roles.role_labels(user), "capabilities": app_roles.capabilities(user)}
 
 
 def _tenant_context():
@@ -41,6 +48,9 @@ def user_logn(usr, passwd, use_jwt=False, device_info=None):
         use_jwt: If True, returns JWT tokens instead of api_key/secret
         device_info: Optional device information for refresh token tracking
     """
+    # Drivers may sign in here only for the rider app (use_jwt); see
+    # roles.block_driver_desk_login (on_login hook).
+    frappe.flags.ledgerctrl_rider_app_login = _as_bool(use_jwt)
     try:
         login_mngr = frappe.auth.LoginManager()
         login_mngr.authenticate(user=usr, pwd=passwd)
@@ -49,10 +59,13 @@ def user_logn(usr, passwd, use_jwt=False, device_info=None):
         frappe.clear_messages()
         frappe.local.response["message"] = {
             "success_key": 0,
-            "message": "Invalid login details. Please try again.",
+            "message": str(e) if frappe.flags.get("ledgerctrl_driver_desk_refused")
+            else "Invalid login details. Please try again.",
             "timestamp": now()
         }
         return
+    finally:
+        frappe.flags.ledgerctrl_rider_app_login = False
 
     user = frappe.get_doc('User', frappe.session.user)
     user_data = {
@@ -63,10 +76,14 @@ def user_logn(usr, passwd, use_jwt=False, device_info=None):
         "last_login": user.last_login,
         "mobile_no": user.mobile_no,
         "phone": user.phone,
-        "language": user.language
+        "language": user.language,
+        **_access(user.name),
     }
 
-    frappe.local.response["sid"] = frappe.session.sid
+    # A driver gets tokens but no desk session: the rider app doesn't use it.
+    driver_only = app_roles.is_driver_only(user.name)
+    if not driver_only:
+        frappe.local.response["sid"] = frappe.session.sid
 
     if _as_bool(use_jwt):
         # Generate JWT tokens
@@ -86,6 +103,8 @@ def user_logn(usr, passwd, use_jwt=False, device_info=None):
                 **_tenant_context()
             }
         }
+        if driver_only:
+            login_mngr.logout(user=user.name)
     else:
         # Legacy API key/secret approach
         api_secret = compose_api_key(frappe.session.user)
@@ -204,7 +223,8 @@ def refresh_token(refresh_token_str, device_info=None):
             "last_login": user.last_login,
             "mobile_no": user.mobile_no,
             "phone": user.phone,
-            "language": user.language
+            "language": user.language,
+            **_access(user.name),
         }
 
         # Generate new tokens
@@ -365,6 +385,7 @@ def session_login(device_info=None):
         "mobile_no": doc.mobile_no,
         "phone": doc.phone,
         "language": doc.language,
+        **_access(doc.name),
     }
 
     access_token = generate_access_token(user_data)

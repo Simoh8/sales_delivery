@@ -40,8 +40,8 @@ class TestDeliveryAssets(IntegrationTestCase):
             or frappe.db.get_value("Company", {}, "name")
         )
         frappe.db.set_single_value("Delivery Settings", {"allow_multiple_active_deliveries": 1, "require_otp": 0})
-        cls.manager = cls._user("manager", "Delivery Manager")
-        cls.dispatcher = cls._user("disp", "Delivery Dispatcher")
+        cls.manager = cls._user("manager", "Logistics Manager")
+        cls.dispatcher = cls._user("disp", "Dispatcher")
         cls.analyst = cls._user("analyst", "Delivery Analyst")
         cls.user_a, cls.rider_a = cls._rider("a")
         cls.user_b, cls.rider_b = cls._rider("b")
@@ -62,7 +62,7 @@ class TestDeliveryAssets(IntegrationTestCase):
 
     @classmethod
     def _rider(cls, key):
-        user = cls._user(f"rider-{key}", "Delivery Rider")
+        user = cls._user(f"rider-{key}", "Driver")
         emp = frappe.get_doc({
             "doctype": "Employee", "first_name": "Asset", "last_name": f"{key}-{cls.tag}", "company": cls.company,
             "status": "Active", "gender": frappe.db.get_value("Gender", {}, "name") or "Male",

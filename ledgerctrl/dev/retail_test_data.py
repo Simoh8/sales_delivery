@@ -1,9 +1,9 @@
 """Small retail test dataset for trying the rider app (developer sites only).
 
 Creates the following in the site's default company:
-  - rider.a@example.com and rider.b@example.com: Users with the Delivery
-    Rider role, each with an Employee (user_id set) and an Active Rider Profile
-  - office.user@example.com: a Delivery Dispatcher with no Rider Profile
+  - rider.a@example.com and rider.b@example.com: Users with the Driver
+    role, each with an Employee (user_id set) and an Active Rider Profile
+  - office.user@example.com: a Dispatcher with no Rider Profile
   - Retail Test Customer A / B, each with an Address and a Contact
   - a non-stock Retail Test Item
   - one submitted Delivery Note and one Assigned Delivery Job per rider,
@@ -18,6 +18,8 @@ It doesn't use demo_data.py, which builds a courier-style dataset.
 """
 
 import frappe
+
+from ledgerctrl.ledgerctrl import roles
 from frappe.utils import add_years, nowdate
 
 RIDERS = [
@@ -49,7 +51,7 @@ def run(password=None):
     created = []
     item = _ensure_item(created)
     for r in RIDERS:
-        user = _ensure_user(r["email"], r["first"], r["last"], "Delivery Rider", password, created)
+        user = _ensure_user(r["email"], r["first"], r["last"], roles.DRIVER, password, created)
         employee = _ensure_employee(user, r, company, created)
         rider = _ensure_rider_profile(employee, f"{r['first']} {r['last']}", company, r["phone"], created)
         customer = _ensure_customer(r["customer"], created)
@@ -57,7 +59,7 @@ def run(password=None):
         _ensure_contact(customer, r["customer"], r["phone"], created)
         _ensure_job(rider, customer, address, company, item, created)
     _ensure_user(OFFICE_USER["email"], OFFICE_USER["first"], OFFICE_USER["last"],
-                 "Delivery Dispatcher", password, created)
+                 roles.DISPATCHER, password, created)
 
     if created:
         print("Created:")

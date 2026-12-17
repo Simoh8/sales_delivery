@@ -21,7 +21,6 @@ from frappe.utils import cint, flt, getdate, now_datetime
 
 from ledgerctrl.ledgerctrl import lifecycle as lc
 
-STAFF_ROLES = {"Delivery Dispatcher", "Delivery Supervisor", "Delivery Manager", "System Manager"}
 # A Delivery Note cancel cancels the job only before the rider leaves with the goods.
 CANCELLABLE = (lc.PENDING_DISPATCH, lc.ASSIGNED, lc.ACCEPTED)
 LOG_TITLE = "Delivery Job from Delivery Note"
@@ -37,7 +36,9 @@ def _setting(field):
 
 
 def _is_staff(user=None):
-    return bool(set(frappe.get_roles(user)) & STAFF_ROLES)
+    from ledgerctrl.ledgerctrl import roles
+
+    return roles.can(roles.DISPATCH, user)
 
 
 # --- delivery fee row (before submit only) -------------------------------------
@@ -350,7 +351,9 @@ def backfill_delivery_jobs(dry_run=1, treat_as_delivery=0, from_date=None, limit
     bench --site SITE execute ledgerctrl.ledgerctrl.delivery_jobs.backfill_delivery_jobs \
         --kwargs "{'dry_run': 1, 'treat_as_delivery': 1}"
     """
-    if "System Manager" not in frappe.get_roles():
+    from ledgerctrl.ledgerctrl import roles
+
+    if roles.SYSTEM_MANAGER not in roles.roles_of():
         frappe.throw(_("Only a System Manager can backfill delivery jobs."), frappe.PermissionError)
     dry_run, treat = cint(dry_run), cint(treat_as_delivery)
     filters = {"docstatus": 1}

@@ -12,7 +12,8 @@ import frappe
 from frappe import _
 from frappe.utils import nowdate, getdate, add_days, now_datetime, get_datetime
 
-from ledgerctrl.ledgerctrl.api.decorators import jwt_required, role_required
+from ledgerctrl.ledgerctrl import roles
+from ledgerctrl.ledgerctrl.api.decorators import capability_required, jwt_required
 from ledgerctrl.ledgerctrl.api import analytics_api
 from ledgerctrl.ledgerctrl import lifecycle as lc
 from ledgerctrl.ledgerctrl import runs
@@ -20,25 +21,11 @@ from ledgerctrl.ledgerctrl import fleet
 from ledgerctrl.ledgerctrl.doctype.rider_availability import rider_availability as ra
 from ledgerctrl.ledgerctrl.doctype.delivery_otp import delivery_otp as otp_lib
 
-MANAGER_ROLES = (
-    "System Manager",
-    "Delivery Manager",
-    "Delivery Dispatcher",
-    "Delivery Supervisor",
-    "Delivery Analyst",
-    "Fleet Manager",
-    "Fleet Supervisor",
-    "Sales Manager",
-)
 
 # Open work on the board: waiting for dispatch or held by a rider.
 ACTIVE_JOB_STATUSES = [lc.PENDING_DISPATCH, *lc.ACTIVE_STATUSES]
 TERMINAL_JOB_STATUSES = lc.TERMINAL_STATUSES
 
-# Who may set a rider's availability from the Command Center.
-AVAILABILITY_EDITOR_ROLES = (
-    "Delivery Dispatcher", "Delivery Supervisor", "Delivery Manager", "System Manager",
-)
 
 # Doctypes exposed through the generic list endpoint.
 LISTABLE_DOCTYPES = {
@@ -72,15 +59,28 @@ LISTABLE_DOCTYPES = {
 
 
 def _manager_guard():
-    roles = set(frappe.get_roles())
-    if "System Manager" in roles:
-        return
-    if not roles.intersection(MANAGER_ROLES):
-        frappe.local.response.http_status_code = 403
-        frappe.throw(
-            _("Insufficient permissions. Delivery/Fleet manager role required."),
-            frappe.PermissionError,
-        )
+    """Command Center access (roles.VIEW_COMMAND_CENTER), checked inside the
+    endpoint as well as by the decorator (tests call the unwrapped functions)."""
+    roles.require(roles.VIEW_COMMAND_CENTER)
+
+
+@frappe.whitelist()
+@jwt_required
+@capability_required(roles.VIEW_COMMAND_CENTER)
+def get_session_context():
+    """Who the Command Center user is and what they may do: PRD role labels
+    and capabilities (ledgerctrl/roles.py). The UI shows menus and buttons
+    from `capabilities`, never from role names."""
+    _manager_guard()
+    user = frappe.session.user
+    return {
+        "success_key": 1,
+        "user": user,
+        "full_name": frappe.utils.get_fullname(user),
+        "roles": sorted(roles.roles_of(user) & set(roles.ROLE_LABELS)),
+        "role_labels": roles.role_labels(user),
+        "capabilities": roles.capabilities(user),
+    }
 
 
 def _date_range(frm=None, to=None, default_days=30):
@@ -250,7 +250,7 @@ def _job_counts_by_status(filters=None):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def get_command_center_summary(frm=None, to=None, company=None, branch=None):
     """Operational KPI strip for the Command Center."""
     _manager_guard()
@@ -384,7 +384,7 @@ def get_command_center_summary(frm=None, to=None, company=None, branch=None):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def get_live_rider_locations():
     """All active riders with latest known position + operational status."""
     _manager_guard()
@@ -505,7 +505,7 @@ def get_live_rider_locations():
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def get_active_delivery_locations():
     """Active delivery jobs with destination coords + stop sequence."""
     _manager_guard()
@@ -600,7 +600,7 @@ def get_active_delivery_locations():
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def get_dashboard_metrics(company=None):
     """Today's operational counts for the Command Center dashboard, using the
     lifecycle constants. Optional company filter. Times are server time.
@@ -706,7 +706,6 @@ def _pending_in_draft_runs(company=None):
 # Delivery Settings (Command Center Settings page)
 # ---------------------------------------------------------------------------
 
-SETTINGS_EDITOR_ROLES = ("Delivery Manager", "System Manager")
 # The MVP settings the Command Center shows and edits: field -> kind.
 # Frozen or unused ones (maintenance, document expiry and SLA alerts,
 # recipient confirmation, shift / vehicle-assignment overlap) are desk-only.
@@ -737,7 +736,6 @@ def _settings_payload():
     if not _valid_latlng(doc.store_latitude, doc.store_longitude):
         values["store_latitude"] = values["store_longitude"] = None  # 0, 0 = not set
     values["delivery_charge_item"] = values["delivery_charge_item"] or None
-    roles = set(frappe.get_roles())
     return {
         "success_key": 1,
         "values": values,
@@ -749,16 +747,16 @@ def _settings_payload():
         "modified": str(doc.modified) if doc.modified else None,
         "modified_by": doc.modified_by,
         "modified_by_name": frappe.utils.get_fullname(doc.modified_by) if doc.modified_by else None,
-        "can_edit": bool(roles & set(SETTINGS_EDITOR_ROLES)),
+        "can_edit": roles.can(roles.EDIT_SETTINGS),
     }
 
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def get_delivery_settings():
     """The MVP Delivery Settings, who changed them last, and whether the
-    caller may edit them (Delivery Manager / System Manager)."""
+    caller may edit them (roles.EDIT_SETTINGS)."""
     _manager_guard()
     return _settings_payload()
 
@@ -829,9 +827,9 @@ def _clean_settings(values, current):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def update_delivery_settings(values):
-    """Save MVP Delivery Settings (Delivery Manager / System Manager only).
+    """Save MVP Delivery Settings (roles.EDIT_SETTINGS only).
 
     values: {field: value} for the fields in DELIVERY_SETTINGS_FIELDS. Any
     other key refuses the whole save. Saved through the Single doc, so
@@ -839,9 +837,7 @@ def update_delivery_settings(values):
     coordinates in range). Returns the saved settings.
     """
     _manager_guard()
-    if not set(frappe.get_roles()) & set(SETTINGS_EDITOR_ROLES):
-        frappe.local.response.http_status_code = 403
-        frappe.throw(_("Only Delivery Managers can change delivery settings"), frappe.PermissionError)
+    roles.require(roles.EDIT_SETTINGS)
     if isinstance(values, str):
         try:
             values = json.loads(values or "{}")
@@ -868,7 +864,7 @@ NAIROBI = {"lat": -1.2921, "lng": 36.8219, "zoom": 12}
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def get_map_defaults():
     """Where maps centre when they have no valid markers: the store
     (Delivery Settings store_latitude / store_longitude), else Nairobi."""
@@ -885,7 +881,7 @@ def get_map_defaults():
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def get_available_riders():
     """Active riders with their availability and whether they can be assigned.
 
@@ -968,7 +964,7 @@ def _rider_rows(only=None):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def get_dispatch_board_data():
     """Unassigned jobs + available riders for the dispatch workspace.
 
@@ -1016,7 +1012,7 @@ def get_dispatch_board_data():
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def get_rider_snapshot(rider):
     """Rich operational profile for a single rider."""
     _manager_guard()
@@ -1147,7 +1143,7 @@ def get_rider_snapshot(rider):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def get_rider_performance(rider, frm=None, to=None):
     _manager_guard()
     frm, to = _date_range(frm, to)
@@ -1158,7 +1154,7 @@ def get_rider_performance(rider, frm=None, to=None):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def get_rider_earnings(rider, frm=None, to=None):
     """Earnings snapshot. There is no commission engine; we report actual
     recorded amounts: delivery charges on completed jobs and Delivery
@@ -1221,7 +1217,7 @@ def get_rider_earnings(rider, frm=None, to=None):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def get_rider_delivery_history(rider, start=0, limit=50, status=None):
     _manager_guard()
     filters = {"rider_profile": rider}
@@ -1255,7 +1251,7 @@ def get_rider_delivery_history(rider, start=0, limit=50, status=None):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def get_rider_activity_timeline(rider, limit=100):
     """Merged timeline: delivery events, assignments, shift clock events."""
     _manager_guard()
@@ -1357,7 +1353,7 @@ def get_rider_activity_timeline(rider, limit=100):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def get_vehicle_snapshot(vehicle):
     _manager_guard()
     if not frappe.db.exists("Vehicle", vehicle):
@@ -1471,7 +1467,7 @@ def get_vehicle_snapshot(vehicle):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def get_vehicle_performance(vehicle, frm=None, to=None):
     _manager_guard()
     frm, to = _date_range(frm, to)
@@ -1491,7 +1487,7 @@ def get_vehicle_performance(vehicle, frm=None, to=None):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def get_delivery_snapshot(delivery_job):
     _manager_guard()
     job = frappe.db.get_value(
@@ -1619,7 +1615,7 @@ def _delivery_code_state(job):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def get_delivery_route(delivery_job, limit=500):
     """GPS trail for a delivery job + rider's current position."""
     _manager_guard()
@@ -1698,7 +1694,7 @@ def _validate_assignment(delivery_job, rider, vehicle=None):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def assign_delivery(delivery_job, rider, vehicle=None):
     """Assign a Pending Dispatch job to a rider (Pending Dispatch -> Assigned)."""
     _manager_guard()
@@ -1713,7 +1709,7 @@ def assign_delivery(delivery_job, rider, vehicle=None):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def set_rider_availability(rider, status, notes=None):
     """Set a rider's availability (Available, On Break or Offline).
 
@@ -1722,10 +1718,7 @@ def set_rider_availability(rider, status, notes=None):
     is Out for Delivery, Arrived or Failed (409). Records who made the change.
     """
     _manager_guard()
-    if not set(frappe.get_roles()) & set(AVAILABILITY_EDITOR_ROLES):
-        frappe.local.response.http_status_code = 403
-        frappe.throw(_("Only dispatchers and delivery managers can change rider availability"),
-                     frappe.PermissionError)
+    roles.require(roles.DISPATCH)
     if not frappe.db.exists("Rider Profile", rider):
         frappe.throw(_("Rider Profile {0} not found").format(rider), frappe.DoesNotExistError)
     user = frappe.session.user
@@ -1738,16 +1731,14 @@ def set_rider_availability(rider, status, notes=None):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def allow_completion_without_otp(delivery_job, reason=None):
     """Let the rider complete this Arrived job without the customer's code
     (no phone, SMS down, ...). Dispatchers, supervisors and managers only;
     a reason is required. Applies to the current arrival only and is
     recorded on the Proof of Delivery."""
     _manager_guard()
-    if not set(frappe.get_roles()) & set(AVAILABILITY_EDITOR_ROLES):
-        frappe.local.response.http_status_code = 403
-        frappe.throw(_("Only dispatchers and delivery managers can allow this"), frappe.PermissionError)
+    roles.require(roles.DISPATCH)
     if not frappe.db.exists("Delivery Job", delivery_job):
         frappe.throw(_("Delivery Job {0} not found").format(delivery_job), frappe.DoesNotExistError)
     job = frappe.get_doc("Delivery Job", delivery_job)
@@ -1769,7 +1760,7 @@ def _staff_transition(delivery_job, new_status, reason=None, notes=None):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def unassign_delivery(delivery_job, reason=None):
     """Take an Assigned or Accepted job back to Pending Dispatch."""
     return _staff_transition(delivery_job, lc.PENDING_DISPATCH, reason=reason or "Unassigned by dispatcher")
@@ -1777,7 +1768,7 @@ def unassign_delivery(delivery_job, reason=None):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def reassign_delivery(delivery_job, rider, vehicle=None, reason=None):
     """Move an Assigned or Accepted job to another rider in one step.
 
@@ -1788,10 +1779,7 @@ def reassign_delivery(delivery_job, rider, vehicle=None, reason=None):
     History is written. Dispatchers, supervisors and managers only.
     """
     _manager_guard()
-    if not set(frappe.get_roles()) & set(AVAILABILITY_EDITOR_ROLES):
-        frappe.local.response.http_status_code = 403
-        frappe.throw(_("Only dispatchers and delivery managers can reassign deliveries"),
-                     frappe.PermissionError)
+    roles.require(roles.DISPATCH)
     actor = lc.require_staff_actor_role()
     job = frappe.db.get_value("Delivery Job", delivery_job, ["name", "status", "rider_profile"], as_dict=True)
     if not job:
@@ -1828,16 +1816,13 @@ def reassign_delivery(delivery_job, rider, vehicle=None, reason=None):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def mark_items_returned(delivery_job, notes=None):
     """The undelivered items of a Partially Delivered job are back at the
     store. Dispatchers, supervisors and managers only. Releases the rider
     (Busy -> Available) if they hold nothing else."""
     _manager_guard()
-    if not set(frappe.get_roles()) & set(AVAILABILITY_EDITOR_ROLES):
-        frappe.local.response.http_status_code = 403
-        frappe.throw(_("Only dispatchers and delivery managers can confirm returned items"),
-                     frappe.PermissionError)
+    roles.require(roles.DISPATCH)
     actor = lc.require_staff_actor_role()
     if not frappe.db.exists("Delivery Job", delivery_job):
         frappe.throw(_("Delivery Job {0} not found").format(delivery_job), frappe.DoesNotExistError)
@@ -1850,7 +1835,7 @@ def mark_items_returned(delivery_job, notes=None):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def cancel_delivery(delivery_job, reason):
     """Cancel a job before it leaves the store (reason required)."""
     return _staff_transition(delivery_job, lc.CANCELLED, reason=reason)
@@ -1858,7 +1843,7 @@ def cancel_delivery(delivery_job, reason):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def redispatch_delivery(delivery_job, reason=None):
     """Failed -> Pending Dispatch, for another attempt. Only Failed jobs:
     taking back an Assigned or Accepted job is unassign_delivery."""
@@ -1873,7 +1858,7 @@ def redispatch_delivery(delivery_job, reason=None):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def mark_returned(delivery_job, notes=None):
     """Failed -> Returned: the goods are back at the store."""
     return _staff_transition(delivery_job, lc.RETURNED, notes=notes)
@@ -1881,7 +1866,7 @@ def mark_returned(delivery_job, notes=None):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def acknowledge_dn_cancelled(delivery_job, notes=None):
     """A dispatcher has seen that the job's Delivery Note was cancelled while
     the delivery was under way (and decided what to do). Records who and
@@ -1920,7 +1905,7 @@ def acknowledge_dn_cancelled(delivery_job, notes=None):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def get_delivery_analytics(frm=None, to=None, **filters):
     _manager_guard()
     frm, to = _date_range(frm, to, 30)
@@ -1943,7 +1928,7 @@ def get_delivery_analytics(frm=None, to=None, **filters):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def get_rider_analytics(frm=None, to=None, **filters):
     _manager_guard()
     frm, to = _date_range(frm, to, 30)
@@ -1952,7 +1937,7 @@ def get_rider_analytics(frm=None, to=None, **filters):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def get_fleet_analytics(frm=None, to=None, **filters):
     _manager_guard()
     frm, to = _date_range(frm, to, 30)
@@ -1965,7 +1950,7 @@ def get_fleet_analytics(frm=None, to=None, **filters):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def get_geographic_analytics(frm=None, to=None, **filters):
     _manager_guard()
     frm, to = _date_range(frm, to, 30)
@@ -1989,7 +1974,7 @@ def _sanitize_filters(raw):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def get_doctype_fields(doctype):
     """Return field metadata for allowlisted doctypes (for dynamic tables)."""
     _manager_guard()
@@ -2013,7 +1998,7 @@ def get_doctype_fields(doctype):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def list_doctype(doctype, filters=None, fields=None, or_filters=None,
                  order_by=None, limit_start=0, limit_page_length=50):
     """Generic paginated list for allowlisted DocTypes.
@@ -2108,7 +2093,7 @@ def list_doctype(doctype, filters=None, fields=None, or_filters=None,
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def get_filter_options(doctype, field, value_field="name"):
     """Values for a filter dropdown.
 

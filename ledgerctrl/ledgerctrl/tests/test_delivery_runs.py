@@ -47,7 +47,7 @@ class TestDeliveryRuns(IntegrationTestCase):
             "allow_multiple_active_deliveries": 1, "require_otp": 0,
             "store_latitude": 0, "store_longitude": 0,
         })
-        cls.dispatcher = cls._user("disp", "Delivery Dispatcher")
+        cls.dispatcher = cls._user("disp", "Dispatcher")
         cls.analyst = cls._user("analyst", "Delivery Analyst")
         cls.customer = frappe.get_doc({
             "doctype": "Customer", "customer_name": f"Run Cust {cls.tag}", "customer_type": "Individual",
@@ -90,7 +90,7 @@ class TestDeliveryRuns(IntegrationTestCase):
 
     @classmethod
     def _rider(cls, key):
-        user = cls._user(key, "Delivery Rider")
+        user = cls._user(key, "Driver")
         emp = frappe.get_doc({
             "doctype": "Employee", "first_name": "Run", "last_name": f"{key}-{cls.tag}",
             "company": cls.company, "status": "Active",

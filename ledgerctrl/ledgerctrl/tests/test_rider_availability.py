@@ -46,7 +46,7 @@ class TestRiderAvailability(IntegrationTestCase):
             or frappe.db.get_value("Company", {}, "name")
         )
         frappe.db.set_single_value("Delivery Settings", "allow_multiple_active_deliveries", 1)
-        cls.dispatcher = cls._make_user("dispatcher", "Delivery Dispatcher")
+        cls.dispatcher = cls._make_user("dispatcher", "Dispatcher")
         cls.analyst = cls._make_user("analyst", "Delivery Analyst")
         cls.customer = frappe.get_doc({
             "doctype": "Customer", "customer_name": f"Avail Cust {cls.tag}",
@@ -81,7 +81,7 @@ class TestRiderAvailability(IntegrationTestCase):
         frappe.set_user("Administrator")
         type(self).n += 1
         key = f"r{self.n}"
-        user = self._make_user(key, "Delivery Rider")
+        user = self._make_user(key, "Driver")
         emp = frappe.get_doc({
             "doctype": "Employee", "first_name": "AV", "last_name": f"{key}-{self.tag}",
             "company": self.company, "status": "Active",
