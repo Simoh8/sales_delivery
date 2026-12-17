@@ -2,8 +2,8 @@ import { NavLink } from 'react-router-dom'
 import {
   LayoutDashboard, BarChart3, Package, KanbanSquare, Layers, TriangleAlert,
   Bike, Clock, TrendingUp, Truck, Link2, ClipboardCheck, Wrench,
-  Map, FileText, UserCheck, Settings,
-  PanelLeftClose, PanelLeftOpen, Boxes,
+  Map, FileText, Settings,
+  PanelLeftClose, PanelLeftOpen,
 } from 'lucide-react'
 import { useState } from 'react'
 import { useAuth } from '../../context/AuthContext'
@@ -12,7 +12,8 @@ import { useAuth } from '../../context/AuthContext'
 // with that capability (ledgerctrl/roles.py); the rest need Command Center access. Out-of-scope pages are hidden from
 // the menu only. Their routes still exist in App.jsx: /trips, /earnings,
 // /inspections, /fuel, /maintenance, /zones, /hubs, /expenses, /costs,
-// /profitability and /slas. /configuration redirects to /settings.
+// /profitability and /slas. /configuration redirects to /settings;
+// /rider-reports and /fleet-reports redirect to /reports.
 const NAV = [
   {
     label: 'OVERVIEW',
@@ -51,9 +52,7 @@ const NAV = [
   {
     label: 'REPORTS',
     items: [
-      { to: '/reports', cap: 'view_reports', label: 'Delivery Reports', icon: FileText },
-      { to: '/rider-reports', cap: 'view_reports', label: 'Rider Reports', icon: UserCheck },
-      { to: '/fleet-reports', cap: 'view_reports', label: 'Fleet Reports', icon: Boxes },
+      { to: '/reports', cap: 'view_reports', label: 'Reports', icon: FileText },
     ],
   },
   {

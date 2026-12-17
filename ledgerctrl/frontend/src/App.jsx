@@ -65,9 +65,9 @@ export default function App() {
       <Route path="/expenses" element={<L><GenericList configKey="expenses" /></L>} />
       <Route path="/costs" element={<L><GenericList configKey="costs" /></L>} />
       <Route path="/profitability" element={<L><GenericList configKey="profitability" /></L>} />
-      <Route path="/reports" element={<L cap="view_reports"><ReportsPage kind="delivery" /></L>} />
-      <Route path="/rider-reports" element={<L cap="view_reports"><ReportsPage kind="rider" /></L>} />
-      <Route path="/fleet-reports" element={<L cap="view_reports"><ReportsPage kind="fleet" /></L>} />
+      <Route path="/reports" element={<L cap="view_reports"><ReportsPage /></L>} />
+      <Route path="/rider-reports" element={<Navigate to="/reports" replace />} />
+      <Route path="/fleet-reports" element={<Navigate to="/reports" replace />} />
       <Route path="/settings" element={<L><Settings /></L>} />
       <Route path="/slas" element={<L><GenericList configKey="slas" /></L>} />
       <Route path="/configuration" element={<Navigate to="/settings" replace />} />

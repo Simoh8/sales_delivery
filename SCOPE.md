@@ -315,6 +315,7 @@ Six Script Reports (desk report view: filters, chart, Excel export), opened from
 
 - **"To collect on delivered jobs"** is the amount the customer was due to pay (`cod_expected`) on the jobs delivered that day: the expected amount, not cash received. Capturing the cash actually collected is post-MVP (BACKLOG).
 - Filters: date range (not on Asset Allocation), company, rider and vehicle where relevant; Turnaround has Group By; Asset Allocation has type and status.
+- **Command Center → Reports** (one menu item, `view_reports`) lists the six with a one-line description; each opens the desk report view in a new tab. `/rider-reports` and `/fleet-reports` redirect there.
 
 ## PRD terms
 
