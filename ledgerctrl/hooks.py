@@ -62,15 +62,10 @@ add_to_apps_screen = [
 # ------------------
 app_include_js = [
     "https://unpkg.com/leaflet@1.9.3/dist/leaflet.js",
-    "https://maps.googleapis.com/maps/api/js?key=AIzaSyClcVmsDzi8fZ_pXoIzBqZHhXj7_Yvund0&libraries=places",
-    "/assets/ledgerctrl/js/address_map.js",
-    "/assets/ledgerctrl/js/delivery_note.js",
+    # delivery_note.js is loaded for the Delivery Note form only (doctype_js below).
         ]
 
 
-# doctype_js = {
-#     "Address": "ledgerctrl/js/address_map.js"
-# }
 
 app_include_css = [
     "https://unpkg.com/leaflet@1.9.3/dist/leaflet.css"
@@ -96,6 +91,12 @@ app_include_css = [
 
 # include js in doctype views
 # doctype_js = {"doctype" : "public/js/doctype.js"}
+doctype_js = {
+    "Delivery Note": "public/js/delivery_note.js",
+    # Google Maps Places search on the address line; the Maps script loads only
+    # here and only if site config has google_maps_api_key.
+    "Address": ["public/js/google_maps_loader.js", "public/js/address_map.js"],
+}
 # doctype_list_js = {"doctype" : "public/js/doctype_list.js"}
 # doctype_tree_js = {"doctype" : "public/js/doctype_tree.js"}
 # doctype_calendar_js = {"doctype" : "public/js/doctype_calendar.js"}
@@ -165,26 +166,31 @@ after_install = "ledgerctrl.install.after_install"
 
 # notification_config = "ledgerctrl.notifications.get_notification_config"
 
+# Desk boot: ledgerctrl capabilities for desk forms.
+extend_bootinfo = ["ledgerctrl.ledgerctrl.roles.extend_bootinfo"]
+
+# Login
+# -----
+# Drivers sign in through the rider app (JWT) only: refuse desk logins.
+on_login = ["ledgerctrl.ledgerctrl.roles.block_driver_desk_login"]
+
 # Permissions
 # -----------
 # Permissions evaluated in scripted ways
 
+# One function for every ledgerctrl DocType with permissions
+# (ledgerctrl/ledgerctrl/permissions.py; tests check this list is complete).
+_PERMISSION_DOCTYPES = (
+    "Asset Handover", "Assignment History", "Delivery Asset", "Delivery Attempt", "Delivery Batch",
+    "Delivery Event", "Delivery Expense", "Delivery Job", "Delivery Job Stop", "Delivery OTP", "Delivery SLA",
+    "Delivery Zone", "Fleet Assignment", "Fuel Log", "GPS Log", "Proof of Delivery", "Rider Availability",
+    "Rider Document", "Rider Profile", "Rider Shift", "Vehicle Inspection", "Vehicle Maintenance Record",
+)
+
 permission_query_conditions = {
-    "Delivery Job": "ledgerctrl.ledgerctrl.permissions.delivery_job_query_conditions",
-    "Delivery Attempt": "ledgerctrl.ledgerctrl.permissions.delivery_attempt_query_conditions",
-    "Proof of Delivery": "ledgerctrl.ledgerctrl.permissions.proof_of_delivery_query_conditions",
-    "Delivery Stop": "ledgerctrl.ledgerctrl.permissions.delivery_stop_query_conditions",
-    "Delivery Expense": "ledgerctrl.ledgerctrl.permissions.delivery_expense_query_conditions",
-    "Rider Shift": "ledgerctrl.ledgerctrl.permissions.rider_shift_query_conditions",
-    "Rider Availability": "ledgerctrl.ledgerctrl.permissions.rider_availability_query_conditions",
-    "Rider Document": "ledgerctrl.ledgerctrl.permissions.rider_document_query_conditions",
-    "Fuel Log": "ledgerctrl.ledgerctrl.permissions.fuel_log_query_conditions",
-    "Vehicle Inspection": "ledgerctrl.ledgerctrl.permissions.vehicle_inspection_query_conditions",
+    dt: "ledgerctrl.ledgerctrl.permissions.query_conditions" for dt in _PERMISSION_DOCTYPES
 }
-#
-# has_permission = {
-# 	"Event": "frappe.desk.doctype.event.event.has_permission",
-# }
+has_permission = {dt: "ledgerctrl.ledgerctrl.permissions.has_permission" for dt in _PERMISSION_DOCTYPES}
 
 # DocType Class
 # ---------------
@@ -206,9 +212,14 @@ permission_query_conditions = {
 # 	}
 # }
 doc_events = {
+    # Delivery is opt-in ("Deliver to customer"): submitting creates the
+    # Delivery Job; cancelling cancels or flags it. Our code never writes the
+    # Delivery Note, apart from the delivery-fee row the user asks for before
+    # submitting (SCOPE.md). Delivery codes live on the job, not the note.
     "Delivery Note": {
-        "before_submit": "ledgerctrl.ledgerctrl.api.delivery_note_events.generate_otp",
-        "before_save": "ledgerctrl.ledgerctrl.api.delivery_note_events.validate_otp"
+        "before_validate": "ledgerctrl.ledgerctrl.delivery_jobs.apply_delivery_fee",
+        "on_submit": "ledgerctrl.ledgerctrl.delivery_jobs.on_submit",
+        "on_cancel": "ledgerctrl.ledgerctrl.delivery_jobs.on_cancel",
     },
     "Delivery Job": {
         "on_update": "ledgerctrl.ledgerctrl.doctype.delivery_job.delivery_job_events.on_job_update"
@@ -225,7 +236,8 @@ scheduler_events = {
 	"daily": [
 		"ledgerctrl.tasks.daily",
 		"ledgerctrl.ledgerctrl.api.jwt_auth.cleanup_expired_tokens",
-		"ledgerctrl.ledgerctrl.doctype.gps_log.gps_log.cleanup_old_logs"
+		"ledgerctrl.ledgerctrl.doctype.gps_log.gps_log.cleanup_old_logs",
+		"ledgerctrl.ledgerctrl.pod_evidence.cleanup_orphan_uploads"
 	],
 	"hourly": [
 		"ledgerctrl.tasks.hourly"
@@ -257,6 +269,10 @@ after_request = ["ledgerctrl.hooks.add_cors_headers"]
 # each overriding function accepts a `data` argument;
 # generated from the base implementation of the doctype dashboard,
 # along with any modifications made in other Frappe apps
+override_doctype_dashboards = {
+	# Delivery Job and Proof of Delivery in the Delivery Note's Connections.
+	"Delivery Note": "ledgerctrl.ledgerctrl.dn_dashboard.get_data",
+}
 # override_doctype_dashboards = {
 # 	"Task": "ledgerctrl.task.get_dashboard_data"
 # }

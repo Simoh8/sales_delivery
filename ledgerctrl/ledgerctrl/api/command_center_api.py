@@ -12,35 +12,31 @@ import frappe
 from frappe import _
 from frappe.utils import nowdate, getdate, add_days, now_datetime, get_datetime
 
-from ledgerctrl.ledgerctrl.api.decorators import jwt_required, role_required
+from ledgerctrl.ledgerctrl import companies, roles
+from ledgerctrl.ledgerctrl.api.decorators import capability_required, jwt_required
 from ledgerctrl.ledgerctrl.api import analytics_api
+from ledgerctrl.ledgerctrl import lifecycle as lc
+from ledgerctrl.ledgerctrl import runs
+from ledgerctrl.ledgerctrl import fleet
+from ledgerctrl.ledgerctrl.doctype.rider_availability import rider_availability as ra
+from ledgerctrl.ledgerctrl.doctype.delivery_otp import delivery_otp as otp_lib
 
-MANAGER_ROLES = (
-    "System Manager",
-    "Delivery Manager",
-    "Delivery Dispatcher",
-    "Delivery Supervisor",
-    "Delivery Analyst",
-    "Fleet Manager",
-    "Fleet Supervisor",
-    "Sales Manager",
-)
 
-ACTIVE_JOB_STATUSES = [
-    "Pending", "Dispatched", "Accepted", "En Route", "Arrived", "In Progress",
-]
-TERMINAL_JOB_STATUSES = ["Completed", "Failed", "Cancelled"]
+# Open work on the board: waiting for dispatch or held by a rider.
+ACTIVE_JOB_STATUSES = [lc.PENDING_DISPATCH, *lc.ACTIVE_STATUSES]
+TERMINAL_JOB_STATUSES = lc.TERMINAL_STATUSES
 
-STALE_MINUTES = 10
 
 # Doctypes exposed through the generic list endpoint.
 LISTABLE_DOCTYPES = {
     "Delivery Job",
     "Delivery Batch",
     "Delivery Batch Item",
+    "Delivery Asset",
+    "Asset Handover",
     "Delivery Attempt",
     "Delivery Event",
-    "Delivery Stop",
+    "Delivery Job Stop",
     "Proof of Delivery",
     "Assignment History",
     "Delivery Expense",
@@ -63,15 +59,33 @@ LISTABLE_DOCTYPES = {
 
 
 def _manager_guard():
-    roles = set(frappe.get_roles())
-    if "System Manager" in roles:
-        return
-    if not roles.intersection(MANAGER_ROLES):
-        frappe.local.response.http_status_code = 403
-        frappe.throw(
-            _("Insufficient permissions. Delivery/Fleet manager role required."),
-            frappe.PermissionError,
-        )
+    """Command Center access (roles.VIEW_COMMAND_CENTER), checked inside the
+    endpoint as well as by the decorator (tests call the unwrapped functions)."""
+    roles.require(roles.VIEW_COMMAND_CENTER)
+
+
+@frappe.whitelist()
+@jwt_required
+@capability_required(roles.VIEW_COMMAND_CENTER)
+def get_session_context():
+    """Who the Command Center user is and what they may do: PRD role labels
+    and capabilities (ledgerctrl/roles.py). The UI shows menus and buttons
+    from `capabilities`, never from role names."""
+    _manager_guard()
+    user = frappe.session.user
+    return {
+        "success_key": 1,
+        "user": user,
+        "full_name": frappe.utils.get_fullname(user),
+        "roles": sorted(roles.roles_of(user) & set(roles.ROLE_LABELS)),
+        "role_labels": roles.role_labels(user),
+        "capabilities": roles.capabilities(user),
+        # Company-level access: the companies this user sees (all of them when
+        # unrestricted); the Command Center's company filter offers only these.
+        "company_restricted": companies.is_restricted(user),
+        "companies": frappe.get_all("Company", filters=companies.add_filter({}, "Company", companies.scope()),
+                                    fields=["name", "company_name", "default_currency"], order_by="name asc"),
+    }
 
 
 def _date_range(frm=None, to=None, default_days=30):
@@ -93,35 +107,9 @@ def _haversine_km(lat1, lon1, lat2, lon2):
     return round(2 * r * math.asin(math.sqrt(a)), 2)
 
 
-def _latest_per_group(doctype, group_field, extra_fields=None):
-    """Return {group_value: row dict} for the latest record per group."""
-    fields = ["name", group_field] + (extra_fields or [])
-    # doctype is only ever called with internal constants
-    rows = frappe.db.sql(
-        f"""
-        SELECT {", ".join("`" + f + "`" for f in fields)}
-        FROM `tab{doctype}` t
-        JOIN (
-            SELECT `{group_field}` g, MAX(name) mx
-            FROM `tab{doctype}`
-            GROUP BY `{group_field}`
-        ) x ON x.g = t.`{group_field}` AND x.mx = t.name
-        """,
-        as_dict=True,
-    )
-    return {r[group_field]: r for r in rows}
-
-
 def _latest_availability():
-    return _latest_per_group(
-        "Rider Availability",
-        "rider",
-        [
-            "availability_status", "effective_from", "effective_until",
-            "current_delivery_job", "last_location_latitude",
-            "last_location_longitude", "last_updated", "notes",
-        ],
-    )
+    """{rider: open Rider Availability record}. Missing rider = Offline."""
+    return ra.current_availability_map()
 
 
 def _latest_gps_for_riders():
@@ -142,33 +130,111 @@ def _latest_gps_for_riders():
 
 
 def _rider_live_status(avail, gps, now=None):
-    """Derive display status for a rider marker."""
-    now = now or now_datetime()
-    status = (avail or {}).get("availability_status") or "Offline"
-    last_updated = (avail or {}).get("last_updated")
-    stale = True
-    if last_updated:
-        try:
-            stale = (now - get_datetime(last_updated)).total_seconds() > STALE_MINUTES * 60
-        except Exception:
-            stale = True
-    if gps and gps.get("timestamp"):
-        try:
-            if (now - get_datetime(gps["timestamp"])).total_seconds() <= STALE_MINUTES * 60:
-                stale = False
-        except Exception:
-            pass
-    if status == "Available" and not stale:
-        display = "Available"
-    elif status == "On Break":
-        display = "On Break"
-    elif status in ("Busy", "Unavailable"):
-        display = "Busy" if status == "Busy" else "Offline"
+    """(display status, stale, last_seen) for a rider.
+
+    The display status is the rider's availability only. How old the last
+    location is (stale / last_seen) is reported separately and must never
+    change availability or assignability; it only affects the map marker.
+    """
+    status = ra.availability_of(avail)
+    display = "Offline" if status == ra.UNAVAILABLE else status
+    seen = ra.last_seen(avail, gps)
+    return display, ra.is_stale(seen, now), seen
+
+
+def _str_or_none(value):
+    return str(value) if value else None
+
+
+def _valid_latlng(lat, lng):
+    """A usable map coordinate: numeric, in range, and not the 0,0 placeholder."""
+    try:
+        lat, lng = float(lat), float(lng)
+    except (TypeError, ValueError):
+        return False
+    if not (-90 <= lat <= 90 and -180 <= lng <= 180):
+        return False
+    return not (abs(lat) < 1e-6 and abs(lng) < 1e-6)
+
+
+# --- Rider board groups ------------------------------------------------------
+# Jobs a rider has accepted responsibility for but not left with yet.
+WAITING_STATUSES = [lc.ASSIGNED, lc.ACCEPTED]
+# Jobs where the rider holds the goods (Failed: until they're Returned).
+HOLDING_STATUSES = list(ra.HOLDING_STATUSES)
+BOARD_GROUPS = ("available", "assigned", "on_delivery", "off_duty")
+
+
+def _rider_jobs_map(riders, extra_fields=()):
+    """{rider: [job rows]} for Assigned and Accepted jobs and every job where
+    the rider holds goods (lc.holds_goods), matched by Rider Profile or
+    driver Employee."""
+    emp_to_rider = {r.employee: r.name for r in riders if r.get("employee")}
+    fields = ["name", "rider_profile", "driver", "status", "return_status", *extra_fields]
+    rows = frappe.get_all(
+        "Delivery Job",
+        filters={"status": ["in", WAITING_STATUSES + HOLDING_STATUSES]},
+        fields=fields, order_by="name asc",
+    ) + frappe.get_all(
+        "Delivery Job",
+        filters={"status": lc.PARTIALLY_DELIVERED, "return_status": lc.RETURN_PENDING},
+        fields=fields, order_by="name asc",
+    )
+    returning = _returning_qty([j.name for j in rows if j.status == lc.PARTIALLY_DELIVERED])
+    for j in rows:
+        j.returning_qty = returning.get(j.name)
+    out = {}
+    for j in rows:
+        key = j.rider_profile or emp_to_rider.get(j.driver)
+        if key:
+            out.setdefault(key, []).append(j)
+    return out
+
+
+def _returning_qty(job_names):
+    """{job: total undelivered quantity} for Partially Delivered jobs."""
+    if not job_names:
+        return {}
+    rows = frappe.get_all(
+        "Delivery Job Item",
+        filters={"parent": ["in", job_names], "parenttype": "Delivery Job"},
+        fields=["parent", "undelivered_qty"],
+    )
+    out = {}
+    for r in rows:
+        out[r.parent] = out.get(r.parent, 0) + (r.undelivered_qty or 0)
+    return out
+
+
+def _board_state(avail, jobs):
+    """Which Dispatch Board group a rider belongs in.
+
+    on_delivery: holds goods (lc.holds_goods: Out for Delivery, Arrived,
+        Failed, or undelivered items still to be returned).
+    off_duty: otherwise, availability Off duty / On Break / Unavailable / none.
+    assigned: otherwise, has Assigned or Accepted jobs.
+    available: none of the above.
+    Assignability is unchanged: it still depends on availability only.
+    """
+    status = ra.availability_of(avail)
+    holding = [j for j in jobs if lc.holds_goods(j.status, j.get("return_status"))]
+    waiting = [j for j in jobs if j.status in WAITING_STATUSES]
+    if holding:
+        group = "on_delivery"
+    elif status in ra.NOT_ASSIGNABLE:
+        group = "off_duty"
+    elif waiting:
+        group = "assigned"
     else:
-        display = "Offline"
-    if stale and display not in ("Offline",):
-        display = "Stale"
-    return display, stale
+        group = "available"
+    return {
+        "board_group": group,
+        "holding_jobs": [{"name": j.name, "status": j.status, "return_status": j.get("return_status") or None,
+                          "returning_qty": j.get("returning_qty")} for j in holding],
+        "assigned_count": len(waiting),
+        # Busy without goods, or goods without Busy: the record is out of step.
+        "availability_mismatch": (status == ra.BUSY) != bool(holding),
+    }
 
 
 def _job_counts_by_status(filters=None):
@@ -189,45 +255,44 @@ def _job_counts_by_status(filters=None):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def get_command_center_summary(frm=None, to=None, company=None, branch=None):
     """Operational KPI strip for the Command Center."""
     _manager_guard()
     frm, to = _date_range(frm, to, default_days=1)
+    cos = companies.scope(company)
 
     riders = frappe.get_all(
         "Rider Profile",
-        filters={"employment_status": "Active"},
+        filters=companies.add_filter({"employment_status": "Active"}, "Rider Profile", cos),
         fields=["name", "rider_name", "employee", "default_vehicle", "company"],
     )
-    if company:
-        riders = [r for r in riders if not r.company or r.company == company]
 
     avail_map = _latest_availability()
+    jobs_map = _rider_jobs_map(riders)
     avail_counts = {"Available": 0, "Busy": 0, "On Break": 0, "Offline": 0, "Unavailable": 0}
+    group_counts = dict.fromkeys(BOARD_GROUPS, 0)
     riders_with_location = 0
     for r in riders:
         a = avail_map.get(r.name)
-        st = (a or {}).get("availability_status") or "Offline"
-        key = st if st in avail_counts else "Offline"
-        avail_counts[key] += 1
-        if a and a.get("last_location_latitude") is not None:
+        st = ra.availability_of(a)
+        avail_counts[st if st in avail_counts else "Offline"] += 1
+        group_counts[_board_state(a, jobs_map.get(r.name, []))["board_group"]] += 1
+        if a and _valid_latlng(a.get("last_location_latitude"), a.get("last_location_longitude")):
             riders_with_location += 1
 
-    job_filters = {"scheduled_date": ["between", [frm, to]]}
-    if company:
-        job_filters["company"] = company
+    job_filters = companies.add_filter({"scheduled_date": ["between", [frm, to]]}, "Delivery Job", cos)
     if branch:
         job_filters["branch"] = branch
     status_counts = _job_counts_by_status(job_filters)
 
     active_jobs = sum(status_counts.get(s, 0) for s in ACTIVE_JOB_STATUSES)
-    completed = status_counts.get("Completed", 0)
+    completed = sum(status_counts.get(s, 0) for s in lc.DELIVERED_STATUSES)
     failed = status_counts.get("Failed", 0)
     delayed = frappe.db.count(
         "Delivery Job",
         dict(job_filters, **{
-            "status": ["in", ACTIVE_JOB_STATUSES + ["Completed"]],
+            "status": ["in", ACTIVE_JOB_STATUSES + lc.DELIVERED_STATUSES],
             "sla_status": "Breached",
         }),
     ) + frappe.db.count(
@@ -238,7 +303,8 @@ def get_command_center_summary(frm=None, to=None, company=None, branch=None):
         }),
     )
 
-    vehicles = frappe.get_all("Vehicle", fields=["name", "vehicle_type", "license_plate"])
+    vehicles = frappe.get_all("Vehicle", filters=companies.add_filter({}, "Vehicle", cos),
+                              fields=["name", "vehicle_type", "license_plate"])
     in_maintenance = frappe.db.count(
         "Vehicle Maintenance Record",
         {"status": ["in", ["Open", "In Progress"]]},
@@ -265,14 +331,12 @@ def get_command_center_summary(frm=None, to=None, company=None, branch=None):
     days = (to - frm).days + 1
     p_to = add_days(frm, -1)
     p_from = add_days(p_to, -(days - 1))
-    p_filters = {"scheduled_date": ["between", [p_from, p_to]]}
-    if company:
-        p_filters["company"] = company
+    p_filters = companies.add_filter({"scheduled_date": ["between", [p_from, p_to]]}, "Delivery Job", cos)
     if branch:
         p_filters["branch"] = branch
     p_counts = _job_counts_by_status(p_filters)
     p_active = sum(p_counts.get(s, 0) for s in ACTIVE_JOB_STATUSES)
-    p_completed = p_counts.get("Completed", 0)
+    p_completed = sum(p_counts.get(s, 0) for s in lc.DELIVERED_STATUSES)
     p_failed = p_counts.get("Failed", 0)
 
     def delta(cur, prev):
@@ -286,7 +350,12 @@ def get_command_center_summary(frm=None, to=None, company=None, branch=None):
         "period": {"from": str(frm), "to": str(to)},
         "kpis": {
             "total_riders": len(riders),
-            "available_riders": avail_counts["Available"],
+            # Board groups (Dispatch Board): what the tiles show.
+            "available_riders": group_counts["available"],
+            "assigned_riders": group_counts["assigned"],
+            "on_delivery_riders": group_counts["on_delivery"],
+            "off_duty_riders": group_counts["off_duty"],
+            # Raw availability counts, kept for existing callers.
             "busy_riders": avail_counts["Busy"] + avail_counts["Unavailable"],
             "offline_riders": avail_counts["Offline"] + avail_counts["On Break"],
             "active_deliveries": active_jobs,
@@ -316,36 +385,26 @@ def get_command_center_summary(frm=None, to=None, company=None, branch=None):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def get_live_rider_locations():
     """All active riders with latest known position + operational status."""
     _manager_guard()
+    cos = companies.scope()
     riders = frappe.get_all(
         "Rider Profile",
-        filters={"employment_status": "Active"},
+        filters=companies.add_filter({"employment_status": "Active"}, "Rider Profile", cos),
         fields=["name", "rider_name", "employee", "default_vehicle", "company", "mobile_number"],
     )
     avail_map = _latest_availability()
     gps_by_employee = _latest_gps_for_riders()
-    emp_to_rider = {r.employee: r.name for r in riders if r.employee}
-
-    # Active jobs per rider (for status + current delivery)
-    active_jobs = frappe.get_all(
-        "Delivery Job",
-        filters={"status": ["in", ACTIVE_JOB_STATUSES]},
-        fields=["name", "rider_profile", "driver", "vehicle", "status",
-                "delivery_batch", "sla_status", "delay_minutes", "priority",
-                "customer_name", "latitude", "longitude"],
-    )
-    job_by_rider = {}
-    for j in active_jobs:
-        key = j.rider_profile or emp_to_rider.get(j.driver)
-        if key and key not in job_by_rider:
-            job_by_rider[key] = j
+    jobs_map = _rider_jobs_map(riders, extra_fields=(
+        "vehicle", "delivery_batch", "sla_status", "delay_minutes", "priority",
+        "customer_name", "latitude", "longitude"))
 
     vehicles = {
         v.name: v for v in frappe.get_all(
-            "Vehicle", fields=["name", "license_plate", "vehicle_type"]
+            "Vehicle", filters=companies.add_filter({}, "Vehicle", cos),
+            fields=["name", "license_plate", "vehicle_type"]
         )
     }
 
@@ -353,17 +412,23 @@ def get_live_rider_locations():
     for r in riders:
         a = avail_map.get(r.name) or {}
         gps = gps_by_employee.get(r.employee) or {}
-        job = job_by_rider.get(r.name)
+        rider_jobs = jobs_map.get(r.name, [])
+        state = _board_state(a, rider_jobs)
+        # Current job: the one holding goods first, else the first assigned one.
+        job = next((j for j in rider_jobs if lc.holds_goods(j.status, j.get("return_status"))), None) or (
+            rider_jobs[0] if rider_jobs else None)
 
         lat = gps.get("latitude") if gps.get("latitude") is not None else a.get("last_location_latitude")
         lng = gps.get("longitude") if gps.get("longitude") is not None else a.get("last_location_longitude")
-        ts = gps.get("timestamp") or a.get("last_updated")
-
-        display_status, stale = _rider_live_status(a, gps)
-        if job and job.status in ("En Route", "Arrived", "In Progress"):
+        # Marker status follows the board group; staleness only fades the
+        # marker (stale / last_seen).
+        display_status, stale, seen = _rider_live_status(a, gps)
+        if state["board_group"] == "on_delivery":
             display_status = "Delayed" if (job.delay_minutes or 0) > 0 or job.sla_status == "Breached" else "On Delivery"
-        elif job:
-            display_status = "Busy"
+        elif state["board_group"] == "assigned":
+            display_status = "Assigned"
+        elif state["board_group"] == "available":
+            display_status = "Available"
 
         vehicle_name = (job.vehicle if job else None) or r.default_vehicle
         veh = vehicles.get(vehicle_name) or {}
@@ -373,12 +438,14 @@ def get_live_rider_locations():
             "rider_name": r.rider_name,
             "employee": r.employee,
             "mobile_number": r.mobile_number,
-            "availability_status": a.get("availability_status") or "Offline",
+            "availability_status": ra.availability_of(a),
             "status": display_status,
             "stale": stale,
+            **state,
             "latitude": lat,
             "longitude": lng,
-            "last_updated": str(ts) if ts else None,
+            "last_updated": _str_or_none(seen),
+            "last_seen": _str_or_none(seen),
             "speed": gps.get("speed"),
             "accuracy": gps.get("location_accuracy"),
             "current_job": job.name if job else None,
@@ -441,17 +508,17 @@ def get_live_rider_locations():
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def get_active_delivery_locations():
     """Active delivery jobs with destination coords + stop sequence."""
     _manager_guard()
     jobs = frappe.get_all(
         "Delivery Job",
-        filters={
+        filters=companies.add_filter({
             "status": ["in", ACTIVE_JOB_STATUSES],
             "latitude": ["is", "set"],
             "longitude": ["is", "set"],
-        },
+        }, "Delivery Job", companies.scope()),
         fields=[
             "name", "customer", "customer_name", "status", "priority",
             "latitude", "longitude", "scheduled_date", "scheduled_time",
@@ -468,7 +535,7 @@ def get_active_delivery_locations():
     stops = []
     if job_names:
         stops = frappe.get_all(
-            "Delivery Stop",
+            "Delivery Job Stop",
             filters={"delivery_job": ["in", job_names]},
             fields=["name", "delivery_job", "stop_sequence", "stop_type",
                     "stop_status", "latitude", "longitude", "customer",
@@ -531,36 +598,330 @@ def get_active_delivery_locations():
 
 
 # ---------------------------------------------------------------------------
+# Dashboard metrics (PRD section 6)
+# ---------------------------------------------------------------------------
+
+@frappe.whitelist()
+@jwt_required
+@capability_required(roles.VIEW_COMMAND_CENTER)
+def get_dashboard_metrics(company=None):
+    """Today's operational counts for the Command Center dashboard, using the
+    lifecycle constants. Optional company filter. Times are server time.
+
+    success_rate = successful attempts / (successful + failed attempts), as a
+    percentage, for today and the last 7 days (None when there were none).
+    """
+    _manager_guard()
+    today = getdate(nowdate())
+    week_start = add_days(today, -today.weekday())
+    month_start = today.replace(day=1)
+    cos = companies.scope(company)
+    jf = companies.add_filter({}, "Delivery Job", cos)
+
+    def jobs(**filters):
+        return frappe.db.count("Delivery Job", dict(jf, **filters))
+
+    def between(start):
+        return ["between", [f"{start} 00:00:00", f"{today} 23:59:59.999999"]]
+
+    def delivered_since(start):
+        return jobs(status=["in", lc.DELIVERED_STATUSES], completed_at=between(start))
+
+    def attempts_since(start):
+        rows = frappe.db.sql(
+            """SELECT a.attempt_status, COUNT(*) FROM `tabDelivery Attempt` a
+               JOIN `tabDelivery Job` j ON j.name = a.delivery_job
+               WHERE a.attempt_date BETWEEN %(start)s AND %(today)s
+                 AND {company}
+               GROUP BY a.attempt_status""".format(company=companies.sql_condition("Delivery Job", "j", cos) or "1=1"),
+            {"start": start, "today": today},
+        )
+        counts = dict(rows)
+        ok = counts.get(lc.ATTEMPT_SUCCESSFUL, 0)
+        failed = sum(counts.get(s, 0) for s in lc.ATTEMPT_FAILED_STATUSES)
+        total = ok + failed
+        return {"successful": ok, "failed": failed, "total": total,
+                "rate": round(ok * 100.0 / total, 1) if total else None}
+
+    att_today, att_7d = attempts_since(today), attempts_since(add_days(today, -6))
+
+    riders = frappe.get_all("Rider Profile",
+                            filters=companies.add_filter({"employment_status": "Active"}, "Rider Profile", cos),
+                            fields=["name", "employee", "company"])
+    avail_map = _latest_availability()
+    jobs_map = _rider_jobs_map(riders)
+    available_riders = sum(
+        1 for r in riders if _board_state(avail_map.get(r.name), jobs_map.get(r.name, []))["board_group"] == "available")
+
+    vfilters = companies.add_filter({}, "Vehicle", cos)
+    if frappe.get_meta("Vehicle").has_field("custom_vehicle_status"):
+        # Assigned (on a run), Maintenance and Inactive vehicles aren't available.
+        vfilters["custom_vehicle_status"] = ["not in", [runs.VEHICLE_ASSIGNED, *runs.VEHICLE_BLOCKED]]
+    vehicles = set(frappe.get_all("Vehicle", filters=vfilters, pluck="name"))
+    in_use = set(frappe.get_all("Delivery Job", filters=dict(jf, status=["in", lc.ACTIVE_STATUSES + [lc.FAILED]],
+                                                            vehicle=["is", "set"]), pluck="vehicle"))
+    in_maintenance = set(frappe.get_all("Vehicle Maintenance Record", filters={"status": ["in", ["Open", "In Progress"]]},
+                                        pluck="vehicle"))
+
+    return {
+        "success_key": 1,
+        "generated_at": str(now_datetime()),
+        "company": company or None,
+        "date": str(today),
+        "metrics": {
+            "deliveries_today": jobs(scheduled_date=today, status=["!=", lc.CANCELLED]),
+            # Waiting for dispatch and not in any run (the Delivery Jobs
+            # "Pending dispatch" tab); jobs reserved in Draft runs are separate.
+            "pending_dispatch": jobs(status=lc.PENDING_DISPATCH, delivery_batch=["is", "not set"]),
+            "pending_in_draft_runs": _pending_in_draft_runs(cos),
+            "active_runs": frappe.db.count("Delivery Batch", companies.add_filter(
+                {"batch_status": ["in", [lc.RUN_ASSIGNED, lc.RUN_IN_PROGRESS]]}, "Delivery Batch", cos)),
+            "delivered_today": delivered_since(today),
+            "failed_today": att_today["failed"],
+            "available_riders": available_riders,
+            "available_vehicles": len(vehicles - in_use - in_maintenance),
+            "success_rate_today": att_today["rate"],
+            "success_rate_7d": att_7d["rate"],
+            "attempts_today": att_today["total"],
+            "attempts_7d": att_7d["total"],
+            "attempts": {"today": att_today, "last_7_days": att_7d},
+            "deliveries_made": {
+                "today": delivered_since(today),
+                "week": delivered_since(week_start),
+                "month": delivered_since(month_start),
+            },
+            # Unacknowledged only (acknowledge_dn_cancelled clears it from the count).
+            "dn_cancelled": jobs(dn_cancelled=1, dn_cancel_acknowledged_at=["is", "not set"]),
+        },
+    }
+
+
+def _pending_in_draft_runs(cos=None):
+    """cos: companies.scope() (None = every company)."""
+    return frappe.db.sql(
+        """SELECT COUNT(*) FROM `tabDelivery Job` j JOIN `tabDelivery Batch` b ON b.name = j.delivery_batch
+           WHERE j.status = %(pending)s AND b.batch_status = %(draft)s
+             AND {company}""".format(company=companies.sql_condition("Delivery Job", "j", cos) or "1=1"),
+        {"pending": lc.PENDING_DISPATCH, "draft": lc.RUN_DRAFT},
+    )[0][0]
+
+
+# ---------------------------------------------------------------------------
+# Delivery Settings (Command Center Settings page)
+# ---------------------------------------------------------------------------
+
+# The MVP settings the Command Center shows and edits: field -> kind.
+# Frozen or unused ones (maintenance, document expiry and SLA alerts,
+# recipient confirmation, shift / vehicle-assignment overlap) are desk-only.
+DELIVERY_SETTINGS_FIELDS = {
+    "auto_create_delivery_jobs": "check",
+    "deliver_to_customer_by_default": "check",
+    "allow_multiple_active_deliveries": "check",
+    "require_otp": "check",
+    "require_photograph": "check",
+    "require_signature": "check",
+    "delivery_charge_item": "item",
+    "default_delivery_fee": "amount",
+    "store_latitude": "latitude",
+    "store_longitude": "longitude",
+    "expiry_warning_days": "days",
+}
+_TRUE, _FALSE = {"1", "true", "yes", "on"}, {"0", "false", "no", "off", ""}
+
+
+def _settings_payload():
+    doc = frappe.get_doc("Delivery Settings")
+    values = {f: doc.get(f) for f in DELIVERY_SETTINGS_FIELDS}
+    for f, kind in DELIVERY_SETTINGS_FIELDS.items():
+        if kind == "check":
+            values[f] = 1 if values[f] else 0
+    values["default_delivery_fee"] = float(values["default_delivery_fee"] or 0)
+    values["expiry_warning_days"] = fleet.warning_days()
+    if not _valid_latlng(doc.store_latitude, doc.store_longitude):
+        values["store_latitude"] = values["store_longitude"] = None  # 0, 0 = not set
+    values["delivery_charge_item"] = values["delivery_charge_item"] or None
+    return {
+        "success_key": 1,
+        "values": values,
+        "charge_item_name": frappe.db.get_value("Item", doc.delivery_charge_item, "item_name")
+        if doc.delivery_charge_item else None,
+        "charge_item_options": frappe.get_all(
+            "Item", filters={"is_stock_item": 0, "disabled": 0}, fields=["name", "item_name"],
+            order_by="item_name asc", limit_page_length=500),
+        "modified": str(doc.modified) if doc.modified else None,
+        "modified_by": doc.modified_by,
+        "modified_by_name": frappe.utils.get_fullname(doc.modified_by) if doc.modified_by else None,
+        "can_edit": roles.can(roles.EDIT_SETTINGS),
+    }
+
+
+@frappe.whitelist()
+@jwt_required
+@capability_required(roles.VIEW_COMMAND_CENTER)
+def get_delivery_settings():
+    """The MVP Delivery Settings, who changed them last, and whether the
+    caller may edit them (roles.EDIT_SETTINGS)."""
+    _manager_guard()
+    return _settings_payload()
+
+
+def _clean_settings(values, current):
+    """Allow-listed, type-checked values; raises with every problem found."""
+    unknown = sorted(k for k in values if k not in DELIVERY_SETTINGS_FIELDS)
+    if unknown:
+        frappe.throw(_("These settings can't be changed here: {0}. Nothing was saved.").format(", ".join(unknown)))
+    clean, errors = {}, []
+    for field, value in values.items():
+        kind = DELIVERY_SETTINGS_FIELDS[field]
+        if kind == "check":
+            text = str(value).strip().lower() if value is not None else ""
+            if isinstance(value, bool) or value in (0, 1) or text in _TRUE | _FALSE:
+                clean[field] = 1 if (value is True or value == 1 or text in _TRUE) else 0
+            else:
+                errors.append(_("{0} must be on or off").format(field))
+        elif kind == "amount":
+            try:
+                amount = float(value or 0)
+            except (TypeError, ValueError):
+                errors.append(_("The default delivery fee must be a number"))
+                continue
+            if amount < 0:
+                errors.append(_("The default delivery fee can't be negative"))
+            clean[field] = amount
+        elif kind == "days":
+            try:
+                days = int(value)
+            except (TypeError, ValueError):
+                errors.append(_("The expiry warning must be a whole number of days"))
+                continue
+            if not 0 <= days <= 365:
+                errors.append(_("The expiry warning must be between 0 and 365 days"))
+            clean[field] = days
+        elif kind == "item":
+            clean[field] = (str(value).strip() or None) if value is not None else None
+
+    if "store_latitude" in values or "store_longitude" in values:
+        def coord(field):
+            value = values.get(field, current.get(field))
+            if value is None or str(value).strip() == "":
+                return None
+            try:
+                return float(value)
+            except (TypeError, ValueError):
+                errors.append(_("{0} must be a number").format(field))
+                return None
+
+        lat, lng = coord("store_latitude"), coord("store_longitude")
+        if (lat is None) != (lng is None):
+            errors.append(_("Set both the store latitude and longitude, or leave both empty"))
+        elif lat is None:
+            clean["store_latitude"] = clean["store_longitude"] = 0  # no store location
+        else:
+            if not -90 <= lat <= 90:
+                errors.append(_("Store latitude must be between -90 and 90"))
+            if not -180 <= lng <= 180:
+                errors.append(_("Store longitude must be between -180 and 180"))
+            if lat == 0 and lng == 0:
+                errors.append(_("0, 0 isn't a real store location; leave both empty for no store"))
+            clean["store_latitude"], clean["store_longitude"] = lat, lng
+    if errors:
+        frappe.throw("; ".join(str(e) for e in errors))
+    return clean
+
+
+@frappe.whitelist()
+@jwt_required
+@capability_required(roles.VIEW_COMMAND_CENTER)
+def update_delivery_settings(values):
+    """Save MVP Delivery Settings (roles.EDIT_SETTINGS only).
+
+    values: {field: value} for the fields in DELIVERY_SETTINGS_FIELDS. Any
+    other key refuses the whole save. Saved through the Single doc, so
+    DeliverySettings.validate runs (non-stock charge item, fee >= 0, store
+    coordinates in range). Returns the saved settings.
+    """
+    _manager_guard()
+    roles.require(roles.EDIT_SETTINGS)
+    if isinstance(values, str):
+        try:
+            values = json.loads(values or "{}")
+        except ValueError:
+            frappe.throw(_("values must be a JSON object"))
+    if not isinstance(values, dict):
+        frappe.throw(_("values must be a JSON object"))
+    current = _settings_payload()["values"]
+    clean = _clean_settings(values, current)
+    doc = frappe.get_doc("Delivery Settings")
+    doc.update(clean)
+    doc.save()
+    frappe.db.commit()
+    return dict(_settings_payload(), ok=True)
+
+
+# ---------------------------------------------------------------------------
+# Map defaults
+# ---------------------------------------------------------------------------
+
+# Used when there's nothing valid to show and no store location is set.
+NAIROBI = {"lat": -1.2921, "lng": 36.8219, "zoom": 12}
+
+
+@frappe.whitelist()
+@jwt_required
+@capability_required(roles.VIEW_COMMAND_CENTER)
+def get_map_defaults():
+    """Where maps centre when they have no valid markers: the store
+    (Delivery Settings store_latitude / store_longitude), else Nairobi."""
+    _manager_guard()
+    lat, lng = (frappe.db.get_single_value("Delivery Settings", f)
+                for f in ("store_latitude", "store_longitude"))
+    store = {"lat": lat, "lng": lng} if _valid_latlng(lat, lng) else None
+    return {"success_key": 1, "store": store, "fallback": NAIROBI, "zoom": NAIROBI["zoom"]}
+
+
+# ---------------------------------------------------------------------------
 # Dispatch board
 # ---------------------------------------------------------------------------
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def get_available_riders():
-    """Riders eligible for assignment right now."""
+    """Active riders with their availability and whether they can be assigned.
+
+    eligible: availability allows assignment (Available or Busy). Location
+    age never affects it. can_take_standalone: False when the one-active-job
+    rule (allow_multiple_active_deliveries off) would refuse a standalone job.
+    """
     _manager_guard()
+    return {"success_key": 1, "riders": _rider_rows()}
+
+
+def _rider_rows(only=None):
+    filters = companies.add_filter({"employment_status": "Active"}, "Rider Profile", companies.scope())
+    if only:
+        filters["name"] = only
     riders = frappe.get_all(
         "Rider Profile",
-        filters={"employment_status": "Active"},
-        fields=["name", "rider_name", "employee", "default_vehicle", "company"],
+        filters=filters,
+        fields=["name", "rider_name", "employee", "default_vehicle", "company", "licence_expiry"],
     )
     avail_map = _latest_availability()
-    active_jobs = frappe.get_all(
-        "Delivery Job",
-        filters={"status": ["in", ACTIVE_JOB_STATUSES]},
-        fields=["name", "rider_profile", "driver"],
-    )
-    emp_to_rider = {r.employee: r.name for r in riders if r.employee}
-    jobs_by_rider = {}
-    for j in active_jobs:
-        key = j.rider_profile or emp_to_rider.get(j.driver)
-        if key:
-            jobs_by_rider.setdefault(key, []).append(j.name)
+    gps_by_employee = _latest_gps_for_riders()
+    warn = fleet.warning_days()
+    # Includes Failed: the rider still holds those goods.
+    jobs_by_rider = _rider_jobs_map(riders)
+    # Mirrors DeliveryJob._apply_assignment's one-active-job rule.
+    one_active_holders = {
+        j.rider_profile for jobs in jobs_by_rider.values() for j in jobs
+        if j.rider_profile and j.status in lc.ACTIVE_STATUSES
+    }
+    allow_multiple = frappe.db.get_single_value("Delivery Settings", "allow_multiple_active_deliveries")
 
     vehicles = {
         v.name: v for v in frappe.get_all(
-            "Vehicle", fields=["name", "license_plate", "vehicle_type"]
+            "Vehicle", filters=companies.add_filter({}, "Vehicle", companies.scope()),
+            fields=["name", "license_plate", "vehicle_type"]
         )
     }
     active_assign = {
@@ -575,59 +936,69 @@ def get_available_riders():
     out = []
     for r in riders:
         a = avail_map.get(r.name) or {}
-        st = a.get("availability_status") or "Offline"
+        st = ra.availability_of(a)
         vehicle = active_assign.get(r.name) or r.default_vehicle
         veh = vehicles.get(vehicle) or {}
-        jobs = jobs_by_rider.get(r.name, [])
-        eligible = st in ("Available", "Busy") and st != "Unavailable"
-        if st == "Available" and jobs:
-            eligible = False
+        rider_jobs = jobs_by_rider.get(r.name, [])
+        jobs = [j.name for j in rider_jobs]
+        stale, seen = _rider_live_status(a, gps_by_employee.get(r.employee))[1:]
         out.append({
             "rider": r.name,
             "rider_name": r.rider_name,
             "employee": r.employee,
             "availability_status": st,
-            "eligible": eligible and not jobs,
+            "eligible": st not in ra.NOT_ASSIGNABLE,
+            "can_take_standalone": bool(allow_multiple) or r.name not in one_active_holders,
             "has_active_jobs": bool(jobs),
             "active_job_count": len(jobs),
             "active_jobs": jobs[:5],
+            **_board_state(a, rider_jobs),
             "vehicle": vehicle,
             "vehicle_type": veh.get("vehicle_type"),
             "license_plate": veh.get("license_plate"),
             "latitude": a.get("last_location_latitude"),
             "longitude": a.get("last_location_longitude"),
-            "last_updated": str(a.get("last_updated")) if a.get("last_updated") else None,
+            "last_updated": _str_or_none(a.get("last_updated")),
+            "last_seen": _str_or_none(seen),
+            "stale": stale,
+            # {state: expired | soon | ok | missing, date, days}; expired can't be assigned.
+            "licence": fleet.expiry_state(r.licence_expiry, warn=warn),
         })
-    return {"success_key": 1, "riders": out}
+    return out
 
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def get_dispatch_board_data():
-    """Unassigned jobs + available riders for the dispatch workspace."""
+    """Unassigned jobs + available riders for the dispatch workspace.
+
+    Jobs reserved for a Delivery Run (delivery_batch set) aren't unassigned:
+    they're on the run's page until it's dispatched or they're removed."""
     _manager_guard()
     unassigned = frappe.get_all(
         "Delivery Job",
-        filters={
-            "status": ["in", ["Pending", "Dispatched"]],
+        filters=companies.add_filter({
+            "status": lc.PENDING_DISPATCH,
             "rider_profile": ["is", "not set"],
             "driver": ["is", "not set"],
-        },
+            "delivery_batch": ["is", "not set"],
+        }, "Delivery Job", companies.scope()),
         fields=[
             "name", "customer", "customer_name", "status", "priority",
             "latitude", "longitude", "scheduled_date", "scheduled_time",
             "scheduled_delivery_end", "delivery_batch", "delivery_zone",
             "estimated_distance", "grand_total", "company", "branch",
-            "number_of_attempts", "delivery_type",
+            "number_of_attempts", "delivery_type", "delivery_note", "address_display",
+            "customer_address",
         ],
         order_by="priority desc, scheduled_date asc, creation asc",
         limit_page_length=500,
     )
-    riders = get_available_riders()["riders"]
+    riders = _rider_rows()
 
-    # distance from each rider's last location to each job (client can recompute)
     for j in unassigned:
+        j["no_address"] = runs.no_address(j)
         j["scheduled_date"] = str(j.scheduled_date) if j.scheduled_date else None
         j["scheduled_time"] = str(j.scheduled_time) if j.scheduled_time else None
         j["scheduled_delivery_end"] = str(j.scheduled_delivery_end) if j.scheduled_delivery_end else None
@@ -646,10 +1017,11 @@ def get_dispatch_board_data():
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def get_rider_snapshot(rider):
     """Rich operational profile for a single rider."""
     _manager_guard()
+    companies.check_record("Rider Profile", rider)
     if not frappe.db.exists("Rider Profile", rider):
         frappe.throw(_("Rider Profile not found"), frappe.DoesNotExistError)
 
@@ -669,8 +1041,7 @@ def get_rider_snapshot(rider):
 
     lat = gps.get("latitude") if gps.get("latitude") is not None else avail.get("last_location_latitude")
     lng = gps.get("longitude") if gps.get("longitude") is not None else avail.get("last_location_longitude")
-    ts = gps.get("timestamp") or avail.get("last_updated")
-    display_status, stale = _rider_live_status(avail, gps)
+    display_status, stale, ts = _rider_live_status(avail, gps)
 
     # Active jobs
     jobs = frappe.get_all(
@@ -683,10 +1054,8 @@ def get_rider_snapshot(rider):
         order_by="scheduled_date asc",
     )
     current_job = jobs[0] if jobs else None
-    if current_job and current_job.status in ("En Route", "Arrived", "In Progress"):
+    if current_job and current_job.status in lc.ON_ROAD_STATUSES:
         display_status = "Delayed" if (current_job.delay_minutes or 0) > 0 or current_job.sla_status == "Breached" else "On Delivery"
-    elif current_job:
-        display_status = "Busy"
 
     # Today's shift
     shift = frappe.db.get_value(
@@ -729,7 +1098,7 @@ def get_rider_snapshot(rider):
     )
     today_stats = {
         "total": len(today_jobs),
-        "completed": sum(1 for j in today_jobs if j.status == "Completed"),
+        "completed": sum(1 for j in today_jobs if j.status in lc.DELIVERED_STATUSES),
         "failed": sum(1 for j in today_jobs if j.status == "Failed"),
         "pending": sum(1 for j in today_jobs if j.status in ACTIVE_JOB_STATUSES),
     }
@@ -741,6 +1110,7 @@ def get_rider_snapshot(rider):
 
     return {
         "success_key": 1,
+        "fleet": fleet.rider_details(rider),
         "rider": {
             "name": profile.name,
             "rider_name": profile.rider_name or employee_name,
@@ -758,11 +1128,12 @@ def get_rider_snapshot(rider):
         },
         "live": {
             "status": display_status,
-            "availability_status": avail.get("availability_status") or "Offline",
+            "availability_status": ra.availability_of(avail),
             "stale": stale,
             "latitude": lat,
             "longitude": lng,
-            "last_updated": str(ts) if ts else None,
+            "last_updated": _str_or_none(ts),
+            "last_seen": _str_or_none(ts),
             "speed": gps.get("speed"),
             "accuracy": gps.get("location_accuracy"),
             "battery_level": None,
@@ -778,9 +1149,10 @@ def get_rider_snapshot(rider):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def get_rider_performance(rider, frm=None, to=None):
     _manager_guard()
+    companies.check_record("Rider Profile", rider)
     frm, to = _date_range(frm, to)
     result = analytics_api.rider_performance(frm=frm, to=to, rider_name=rider)
     result["period"] = {"from": str(frm), "to": str(to)}
@@ -789,13 +1161,14 @@ def get_rider_performance(rider, frm=None, to=None):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def get_rider_earnings(rider, frm=None, to=None):
     """Earnings snapshot. There is no commission engine; we report actual
     recorded amounts: delivery charges on completed jobs and Delivery
     Expense records. `paid` is only populated when an Expense Claim link
     exists on the expense."""
     _manager_guard()
+    companies.check_record("Rider Profile", rider)
     frm, to = _date_range(frm, to)
 
     jobs = frappe.get_all(
@@ -804,7 +1177,7 @@ def get_rider_earnings(rider, frm=None, to=None):
         fields=["name", "status", "customer_delivery_charge", "delivery_revenue",
                 "actual_delivery_cost", "grand_total"],
     )
-    completed = [j for j in jobs if j.status == "Completed"]
+    completed = [j for j in jobs if j.status in lc.DELIVERED_STATUSES]
     delivery_charges = sum(float(j.customer_delivery_charge or 0) for j in completed)
     delivery_revenue = sum(
         float(j.delivery_revenue)
@@ -852,9 +1225,10 @@ def get_rider_earnings(rider, frm=None, to=None):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def get_rider_delivery_history(rider, start=0, limit=50, status=None):
     _manager_guard()
+    companies.check_record("Rider Profile", rider)
     filters = {"rider_profile": rider}
     if status:
         filters["status"] = status
@@ -886,10 +1260,11 @@ def get_rider_delivery_history(rider, start=0, limit=50, status=None):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def get_rider_activity_timeline(rider, limit=100):
     """Merged timeline: delivery events, assignments, shift clock events."""
     _manager_guard()
+    companies.check_record("Rider Profile", rider)
     jobs = frappe.get_all(
         "Delivery Job",
         filters={"rider_profile": rider},
@@ -988,9 +1363,10 @@ def get_rider_activity_timeline(rider, limit=100):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def get_vehicle_snapshot(vehicle):
     _manager_guard()
+    companies.check_record("Vehicle", vehicle)
     if not frappe.db.exists("Vehicle", vehicle):
         frappe.throw(_("Vehicle not found"), frappe.DoesNotExistError)
 
@@ -1060,7 +1436,7 @@ def get_vehicle_snapshot(vehicle):
     )[0]
     deliveries = frappe.db.count(
         "Delivery Job",
-        {"vehicle": vehicle, "status": "Completed",
+        {"vehicle": vehicle, "status": ["in", lc.DELIVERED_STATUSES],
          "scheduled_date": ["between", [frm, to]]},
     )
     distance = frappe.db.sql(
@@ -1074,6 +1450,7 @@ def get_vehicle_snapshot(vehicle):
 
     return {
         "success_key": 1,
+        "fleet": fleet.vehicle_details(vehicle),
         "vehicle": {k: _s(v) for k, v in (veh or {}).items()},
         "assignment": {k: _s(v) for k, v in (assignment or {}).items()} or None,
         "assigned_rider_name": rider_name,
@@ -1101,9 +1478,10 @@ def get_vehicle_snapshot(vehicle):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def get_vehicle_performance(vehicle, frm=None, to=None):
     _manager_guard()
+    companies.check_record("Vehicle", vehicle)
     frm, to = _date_range(frm, to)
     result = analytics_api.fleet_performance(frm=frm, to=to, vehicle=vehicle)
     by_vehicle = [v for v in result.get("by_vehicle", []) if v["vehicle"] == vehicle]
@@ -1121,9 +1499,10 @@ def get_vehicle_performance(vehicle, frm=None, to=None):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def get_delivery_snapshot(delivery_job):
     _manager_guard()
+    companies.check_record("Delivery Job", delivery_job)
     job = frappe.db.get_value(
         "Delivery Job", delivery_job,
         ["name", "customer", "customer_name", "customer_address", "customer_contact",
@@ -1139,6 +1518,9 @@ def get_delivery_snapshot(delivery_job):
          "first_attempt_date", "number_of_attempts", "customer_delivery_charge",
          "actual_delivery_cost", "delivery_revenue", "cod_expected", "cod_collected",
          "sla_status", "proof_of_delivery", "grand_total", "payment_status",
+         "return_status", "items_returned_at", "items_returned_by",
+         "dn_cancelled", "dn_cancelled_at", "dn_cancel_acknowledged_by", "dn_cancel_acknowledged_at",
+         "address_display", "cod_expected", "created_via",
          "delivery_notes", "special_instructions", "created_via", "creation",
          "modified"],
         as_dict=True,
@@ -1153,7 +1535,8 @@ def get_delivery_snapshot(delivery_job):
     items = frappe.get_all(
         "Delivery Job Item",
         filters={"parent": delivery_job},
-        fields=["item_code", "item_name", "qty", "uom", "rate", "amount"],
+        fields=["name", "item_code", "item_name", "qty", "uom", "rate", "amount",
+                "delivered_qty", "undelivered_qty"],
     )
     attempts = frappe.get_all(
         "Delivery Attempt",
@@ -1168,10 +1551,18 @@ def get_delivery_snapshot(delivery_job):
         filters={"delivery_job": delivery_job},
         fields=["name", "recipient_name", "recipient_phone", "received_by",
                 "delivery_timestamp", "gps_latitude", "gps_longitude",
-                "customer_signature", "delivery_photograph",
+                "customer_signature", "delivery_photograph", "outcome",
+                "verification_method", "override_by", "override_reason",
                 "otp_verification_status", "otp_verified_at", "notes"],
         order_by="delivery_timestamp desc",
     )
+    for p in pods:
+        p["photos"] = frappe.get_all("Proof of Delivery Photo", filters={"parent": p.name},
+                                     pluck="file_url", order_by="idx asc")
+        p["items"] = frappe.get_all(
+            "Proof of Delivery Item", filters={"parent": p.name},
+            fields=["job_item", "item_code", "item_name", "uom", "qty", "delivered_qty", "undelivered_qty"],
+            order_by="idx asc")
     events = frappe.get_all(
         "Delivery Event",
         filters={"delivery_job": delivery_job},
@@ -1180,7 +1571,7 @@ def get_delivery_snapshot(delivery_job):
         order_by="timestamp asc",
     )
     stops = frappe.get_all(
-        "Delivery Stop",
+        "Delivery Job Stop",
         filters={"delivery_job": delivery_job},
         fields=["name", "stop_sequence", "stop_type", "stop_status", "customer",
                 "latitude", "longitude", "expected_arrival", "actual_arrival",
@@ -1210,15 +1601,38 @@ def get_delivery_snapshot(delivery_job):
         "events": [_s(e) for e in events],
         "stops": [_s(s) for s in stops],
         "expenses": [_s(e) for e in expenses],
+        "delivery_code": _delivery_code_state(job),
+    }
+
+
+def _delivery_code_state(job):
+    """Delivery-code status for the snapshot (never the code itself)."""
+    job_doc = frappe._dict(name=job.name, status=job.status, arrived_at=job.arrived_at)
+    override = otp_lib.active_override(job_doc)
+    last = frappe.get_all(
+        "Delivery OTP",
+        filters={"delivery_job": job.name, "channel": ["!=", otp_lib.OVERRIDE]},
+        fields=["status", "channel", "sent_to", "sent_at", "expires_at", "attempts"],
+        order_by="creation desc", limit=1,
+    )
+    return {
+        "require_otp": otp_lib.otp_required(),
+        "otp_required": otp_lib.job_otp_required(job_doc),
+        "can_override": job.status == lc.ARRIVED and not override,
+        "override": {"by": override.override_by, "reason": override.override_reason} if override else None,
+        "last_code": {k: (str(v) if v and hasattr(v, "isoformat") else v) for k, v in last[0].items()}
+        if last else None,
+        "sends": frappe.db.count("Delivery OTP", {"delivery_job": job.name, "channel": ["!=", otp_lib.OVERRIDE]}),
     }
 
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def get_delivery_route(delivery_job, limit=500):
     """GPS trail for a delivery job + rider's current position."""
     _manager_guard()
+    companies.check_record("Delivery Job", delivery_job)
     points = frappe.get_all(
         "GPS Log",
         filters={"delivery_job": delivery_job},
@@ -1269,160 +1683,244 @@ def _validate_assignment(delivery_job, rider, vehicle=None):
     )
     if not job:
         frappe.throw(_("Delivery Job not found"), frappe.DoesNotExistError)
-    if job.status in TERMINAL_JOB_STATUSES:
-        frappe.throw(_("Cannot assign a {0} delivery").format(job.status))
-    if job.rider_profile or job.driver:
-        frappe.throw(_("Delivery is already assigned"))
-
-    rp = frappe.db.get_value(
-        "Rider Profile", rider,
-        ["name", "rider_name", "employment_status", "employee",
-         "default_vehicle", "company"],
-        as_dict=True,
-    )
-    if not rp:
-        frappe.throw(_("Rider Profile not found"), frappe.DoesNotExistError)
-    if rp.employment_status != "Active":
-        frappe.throw(_("Rider is not active"))
-
-    avail = (_latest_availability().get(rider) or {}).get("availability_status")
-    if avail in ("Offline", "Unavailable", "On Break"):
-        frappe.throw(_("Rider availability is {0}").format(avail or "unknown"))
-
-    active_jobs = frappe.db.count(
-        "Delivery Job",
-        {"rider_profile": rider, "status": ["in", ACTIVE_JOB_STATUSES]},
-    )
-    allow_multiple = frappe.db.get_single_value(
-        "Delivery Settings", "allow_multiple_active_deliveries"
-    )
-    if active_jobs and not allow_multiple:
+    if job.status != lc.PENDING_DISPATCH:
         frappe.throw(
-            _("Rider already has {0} active deliveries").format(active_jobs)
+            _("Only {0} deliveries can be assigned (this one is {1})").format(lc.PENDING_DISPATCH, job.status),
+            lc.InvalidTransitionError,
+        )
+    if job.delivery_batch:
+        frappe.throw(
+            _("{0} is on run {1}: dispatch the run, or remove it from the run first").format(
+                delivery_job, job.delivery_batch),
+            lc.InvalidTransitionError,
         )
 
+    # Rider: active and available (Busy is fine); vehicle: not in
+    # Maintenance / Inactive, not another rider's, latest inspection passed.
+    # The one-active-job rule for standalone jobs is enforced in
+    # DeliveryJob.transition.
+    rp = runs.check_rider(rider)
     vehicle = vehicle or rp.default_vehicle
     if vehicle:
-        assignment = frappe.db.get_value(
-            "Fleet Assignment",
-            {"vehicle": vehicle, "assignment_status": "Active"},
-            "rider",
-        )
-        if assignment and assignment != rider:
-            frappe.throw(_("Vehicle is currently assigned to another rider"))
-        inspections = frappe.get_all(
-            "Vehicle Inspection",
-            filters={"vehicle": vehicle},
-            fields=["inspection_result", "inspection_date"],
-            order_by="inspection_date desc",
-            limit_page_length=1,
-        )
-        if inspections and inspections[0].inspection_result == "Failed":
-            frappe.throw(_("Vehicle failed its latest inspection"))
+        runs.check_vehicle(vehicle, rider=rider)
     return job, rp, vehicle
 
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def assign_delivery(delivery_job, rider, vehicle=None):
-    """Assign a delivery job to a rider (validated server-side)."""
+    """Assign a Pending Dispatch job to a rider (Pending Dispatch -> Assigned)."""
     _manager_guard()
+    companies.check_record("Delivery Job", delivery_job)
+    companies.check_record("Rider Profile", rider)
+    actor = lc.require_staff_actor_role()
     job, rp, vehicle = _validate_assignment(delivery_job, rider, vehicle)
-
-    updates = {
-        "rider_profile": rider,
-        "driver": rp.employee,
-        "assigned_employee": rp.employee,
-    }
-    if vehicle:
-        updates["vehicle"] = vehicle
-    if job.status == "Pending":
-        updates["status"] = "Dispatched"
-        updates["dispatched_at"] = now_datetime()
-
-    frappe.db.set_value("Delivery Job", delivery_job, updates)
-
-    # Assignment History
-    ah = frappe.get_doc(
-        {
-            "doctype": "Assignment History",
-            "delivery_job": delivery_job,
-            "driver": rp.employee,
-            "driver_name": rp.rider_name,
-            "vehicle": vehicle,
-            "assigned_by": frappe.session.user,
-            "assigned_at": now_datetime(),
-            "assigned_via": "Manual",
-            "assignment_status": "Assigned",
-        }
-    )
-    ah.insert(ignore_permissions=True)
-
-    frappe.get_doc(
-        {
-            "doctype": "Delivery Event",
-            "delivery_job": delivery_job,
-            "event_type": "Assignment",
-            "timestamp": now_datetime(),
-            "new_status": updates.get("status"),
-            "notes": f"Assigned to {rider} by {frappe.session.user}",
-            "created_via": "Manual",
-        }
-    ).insert(ignore_permissions=True)
-
+    doc = frappe.get_doc("Delivery Job", delivery_job)
+    result = doc.transition(lc.ASSIGNED, actor_role=actor, rider_profile=rider, vehicle=vehicle)
     frappe.db.commit()
     return {"success_key": 1, "delivery_job": delivery_job, "rider": rider,
-            "vehicle": vehicle, "status": updates.get("status", job.status)}
+            "vehicle": doc.vehicle, "status": doc.status, "event_id": result.event}
 
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
-def unassign_delivery(delivery_job, reason=None):
-    _manager_guard()
-    job = frappe.db.get_value(
-        "Delivery Job", delivery_job,
-        ["name", "status", "rider_profile", "driver"],
-        as_dict=True,
-    )
-    if not job:
-        frappe.throw(_("Delivery Job not found"), frappe.DoesNotExistError)
-    if job.status in TERMINAL_JOB_STATUSES:
-        frappe.throw(_("Cannot unassign a {0} delivery").format(job.status))
+@capability_required(roles.VIEW_COMMAND_CENTER)
+def set_rider_availability(rider, status, notes=None):
+    """Set a rider's availability (Available, On Break or Offline).
 
-    frappe.db.set_value(
-        "Delivery Job", delivery_job,
-        {"rider_profile": None, "driver": None, "assigned_employee": None,
-         "vehicle": None, "status": "Pending"},
-    )
-    # Mark latest open assignment history as unassigned
-    latest = frappe.db.get_value(
-        "Assignment History",
-        {"delivery_job": delivery_job, "assignment_status": ["in", ["Assigned", "Accepted"]]},
-        "name", order_by="assigned_at desc",
-    )
-    if latest:
-        frappe.db.set_value(
-            "Assignment History", latest,
-            {"assignment_status": "Unassigned", "unassigned_at": now_datetime(),
-             "reason_for_change": reason or "Unassigned by dispatcher"},
-        )
-    frappe.get_doc(
-        {
-            "doctype": "Delivery Event",
-            "delivery_job": delivery_job,
-            "event_type": "Reassignment",
-            "timestamp": now_datetime(),
-            "old_status": job.status,
-            "new_status": "Pending",
-            "reason": reason or "Unassigned",
-            "notes": f"Unassigned by {frappe.session.user}",
-            "created_via": "Manual",
-        }
-    ).insert(ignore_permissions=True)
+    Dispatchers, supervisors and managers only. Same rules as the rider app:
+    Busy can't be set, and nothing changes while the rider holds a job that
+    is Out for Delivery, Arrived or Failed (409). Records who made the change.
+    """
+    _manager_guard()
+    companies.check_record("Rider Profile", rider)
+    roles.require(roles.DISPATCH)
+    if not frappe.db.exists("Rider Profile", rider):
+        frappe.throw(_("Rider Profile {0} not found").format(rider), frappe.DoesNotExistError)
+    user = frappe.session.user
+    who = f"Set by {frappe.utils.get_fullname(user)} ({user})"
+    ra.change_availability(rider, status, notes=f"{who}: {notes}" if notes else who)
     frappe.db.commit()
-    return {"success_key": 1, "delivery_job": delivery_job}
+    rows = _rider_rows(only=rider)
+    return {"success_key": 1, "ok": True, "rider": rows[0] if rows else None}
+
+
+@frappe.whitelist()
+@jwt_required
+@capability_required(roles.VIEW_COMMAND_CENTER)
+def allow_completion_without_otp(delivery_job, reason=None):
+    """Let the rider complete this Arrived job without the customer's code
+    (no phone, SMS down, ...). Dispatchers, supervisors and managers only;
+    a reason is required. Applies to the current arrival only and is
+    recorded on the Proof of Delivery."""
+    _manager_guard()
+    companies.check_record("Delivery Job", delivery_job)
+    roles.require(roles.DISPATCH)
+    if not frappe.db.exists("Delivery Job", delivery_job):
+        frappe.throw(_("Delivery Job {0} not found").format(delivery_job), frappe.DoesNotExistError)
+    job = frappe.get_doc("Delivery Job", delivery_job)
+    rec = otp_lib.grant_override(job, reason)
+    frappe.db.commit()
+    return {"success_key": 1, "ok": True, "delivery_job": delivery_job,
+            "override_by": rec.override_by, "override_reason": rec.override_reason}
+
+
+def _staff_transition(delivery_job, new_status, reason=None, notes=None):
+    _manager_guard()
+    companies.check_record("Delivery Job", delivery_job)
+    actor = lc.require_staff_actor_role()
+    doc = frappe.get_doc("Delivery Job", delivery_job)
+    result = doc.transition(new_status, actor_role=actor, reason=reason, notes=notes)
+    frappe.db.commit()
+    return {"success_key": 1, "ok": True, "delivery_job": delivery_job,
+            "job": lc.job_summary(doc), "event_id": result.event}
+
+
+@frappe.whitelist()
+@jwt_required
+@capability_required(roles.VIEW_COMMAND_CENTER)
+def unassign_delivery(delivery_job, reason=None):
+    """Take an Assigned or Accepted job back to Pending Dispatch."""
+    return _staff_transition(delivery_job, lc.PENDING_DISPATCH, reason=reason or "Unassigned by dispatcher")
+
+
+@frappe.whitelist()
+@jwt_required
+@capability_required(roles.VIEW_COMMAND_CENTER)
+def reassign_delivery(delivery_job, rider, vehicle=None, reason=None):
+    """Move an Assigned or Accepted job to another rider in one step.
+
+    Unassign (back to Pending Dispatch) and assign run in a single database
+    transaction through DeliveryJob.transition. If the new assignment is
+    refused (rider off duty, one-active-job rule, vehicle, ...), everything
+    is rolled back: the job stays with its original rider and no Assignment
+    History is written. Dispatchers, supervisors and managers only.
+    """
+    _manager_guard()
+    companies.check_record("Delivery Job", delivery_job)
+    companies.check_record("Rider Profile", rider)
+    roles.require(roles.DISPATCH)
+    actor = lc.require_staff_actor_role()
+    job = frappe.db.get_value("Delivery Job", delivery_job, ["name", "status", "rider_profile"], as_dict=True)
+    if not job:
+        frappe.throw(_("Delivery Job {0} not found").format(delivery_job), frappe.DoesNotExistError)
+    if job.status not in (lc.ASSIGNED, lc.ACCEPTED):
+        frappe.throw(
+            _("Only {0} or {1} deliveries can be reassigned (this one is {2})")
+            .format(lc.ASSIGNED, lc.ACCEPTED, job.status),
+            lc.InvalidTransitionError,
+        )
+    if not rider:
+        frappe.throw(_("Choose a rider to reassign the delivery to"))
+    if rider == job.rider_profile:
+        frappe.throw(_("The delivery is already assigned to this rider"))
+
+    reason = (reason or "").strip() or "Reassigned by dispatcher"
+    savepoint = "reassign_delivery"
+    frappe.db.savepoint(savepoint)
+    try:
+        doc = frappe.get_doc("Delivery Job", delivery_job)
+        doc.transition(lc.PENDING_DISPATCH, actor_role=actor, reason=reason)
+        vehicle = _validate_assignment(delivery_job, rider, vehicle)[2]
+        doc = frappe.get_doc("Delivery Job", delivery_job)
+        result = doc.transition(lc.ASSIGNED, actor_role=actor, rider_profile=rider,
+                                vehicle=vehicle, reason=reason)
+    except Exception:
+        frappe.db.rollback(save_point=savepoint)
+        raise
+    frappe.db.commit()
+    return {"success_key": 1, "ok": True, "delivery_job": delivery_job,
+            "from_rider": job.rider_profile, "rider": rider, "vehicle": doc.vehicle,
+            "status": doc.status, "job": lc.job_summary(doc), "event_id": result.event}
+
+
+@frappe.whitelist()
+@jwt_required
+@capability_required(roles.VIEW_COMMAND_CENTER)
+def mark_items_returned(delivery_job, notes=None):
+    """The undelivered items of a Partially Delivered job are back at the
+    store. Dispatchers, supervisors and managers only. Releases the rider
+    (Busy -> Available) if they hold nothing else."""
+    _manager_guard()
+    companies.check_record("Delivery Job", delivery_job)
+    roles.require(roles.DISPATCH)
+    actor = lc.require_staff_actor_role()
+    if not frappe.db.exists("Delivery Job", delivery_job):
+        frappe.throw(_("Delivery Job {0} not found").format(delivery_job), frappe.DoesNotExistError)
+    doc = frappe.get_doc("Delivery Job", delivery_job)
+    result = doc.confirm_items_returned(actor_role=actor, notes=notes)
+    frappe.db.commit()
+    return {"success_key": 1, "ok": True, "delivery_job": delivery_job,
+            "job": lc.job_summary(delivery_job), "event_id": result.event}
+
+
+@frappe.whitelist()
+@jwt_required
+@capability_required(roles.VIEW_COMMAND_CENTER)
+def cancel_delivery(delivery_job, reason):
+    """Cancel a job before it leaves the store (reason required)."""
+    return _staff_transition(delivery_job, lc.CANCELLED, reason=reason)
+
+
+@frappe.whitelist()
+@jwt_required
+@capability_required(roles.VIEW_COMMAND_CENTER)
+def redispatch_delivery(delivery_job, reason=None):
+    """Failed -> Pending Dispatch, for another attempt. Only Failed jobs:
+    taking back an Assigned or Accepted job is unassign_delivery."""
+    _manager_guard()
+    companies.check_record("Delivery Job", delivery_job)
+    lc.require_staff_actor_role()
+    status = frappe.db.get_value("Delivery Job", delivery_job, "status")
+    if status and status != lc.FAILED:
+        frappe.throw(_("Only {0} deliveries can be re-dispatched (this one is {1})").format(lc.FAILED, status),
+                     lc.InvalidTransitionError)
+    return _staff_transition(delivery_job, lc.PENDING_DISPATCH, reason=reason or "Re-attempt")
+
+
+@frappe.whitelist()
+@jwt_required
+@capability_required(roles.VIEW_COMMAND_CENTER)
+def mark_returned(delivery_job, notes=None):
+    """Failed -> Returned: the goods are back at the store."""
+    return _staff_transition(delivery_job, lc.RETURNED, notes=notes)
+
+
+@frappe.whitelist()
+@jwt_required
+@capability_required(roles.VIEW_COMMAND_CENTER)
+def acknowledge_dn_cancelled(delivery_job, notes=None):
+    """A dispatcher has seen that the job's Delivery Note was cancelled while
+    the delivery was under way (and decided what to do). Records who and
+    when; dn_cancelled stays set as history, but the job leaves the
+    dashboard count and the Exceptions tab. Dispatchers, supervisors and
+    managers only."""
+    _manager_guard()
+    companies.check_record("Delivery Job", delivery_job)
+    actor = lc.require_staff_actor_role()
+    job = frappe.db.get_value("Delivery Job", delivery_job,
+                              ["name", "status", "dn_cancelled", "dn_cancel_acknowledged_at", "delivery_note"],
+                              as_dict=True)
+    if not job:
+        frappe.throw(_("Delivery Job {0} not found").format(delivery_job), frappe.DoesNotExistError)
+    if not job.dn_cancelled:
+        frappe.throw(_("{0}'s Delivery Note wasn't cancelled").format(delivery_job), lc.InvalidTransitionError)
+    if job.dn_cancel_acknowledged_at:
+        frappe.throw(_("Already acknowledged"), lc.InvalidTransitionError)
+    now = now_datetime()
+    user = frappe.session.user
+    frappe.db.set_value("Delivery Job", delivery_job,
+                        {"dn_cancel_acknowledged_by": user, "dn_cancel_acknowledged_at": now})
+    frappe.get_doc({
+        "doctype": "Delivery Event", "delivery_job": delivery_job, "event_type": "Exception",
+        "timestamp": now, "created_by": user, "created_via": "Manual", "actor_role": actor,
+        "action": "dn_cancel_acknowledged", "old_status": job.status, "new_status": job.status,
+        "notes": f"Delivery Note {job.delivery_note} cancellation acknowledged" + (f": {notes}" if notes else ""),
+    }).insert(ignore_permissions=True)
+    frappe.db.commit()
+    return {"success_key": 1, "ok": True, "delivery_job": delivery_job,
+            "acknowledged_by": user, "acknowledged_at": str(now)}
 
 
 # ---------------------------------------------------------------------------
@@ -1431,7 +1929,7 @@ def unassign_delivery(delivery_job, reason=None):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def get_delivery_analytics(frm=None, to=None, **filters):
     _manager_guard()
     frm, to = _date_range(frm, to, 30)
@@ -1454,7 +1952,7 @@ def get_delivery_analytics(frm=None, to=None, **filters):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def get_rider_analytics(frm=None, to=None, **filters):
     _manager_guard()
     frm, to = _date_range(frm, to, 30)
@@ -1463,7 +1961,7 @@ def get_rider_analytics(frm=None, to=None, **filters):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def get_fleet_analytics(frm=None, to=None, **filters):
     _manager_guard()
     frm, to = _date_range(frm, to, 30)
@@ -1476,7 +1974,7 @@ def get_fleet_analytics(frm=None, to=None, **filters):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def get_geographic_analytics(frm=None, to=None, **filters):
     _manager_guard()
     frm, to = _date_range(frm, to, 30)
@@ -1500,7 +1998,7 @@ def _sanitize_filters(raw):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def get_doctype_fields(doctype):
     """Return field metadata for allowlisted doctypes (for dynamic tables)."""
     _manager_guard()
@@ -1524,7 +2022,7 @@ def get_doctype_fields(doctype):
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
+@capability_required(roles.VIEW_COMMAND_CENTER)
 def list_doctype(doctype, filters=None, fields=None, or_filters=None,
                  order_by=None, limit_start=0, limit_page_length=50):
     """Generic paginated list for allowlisted DocTypes.
@@ -1558,6 +2056,11 @@ def list_doctype(doctype, filters=None, fields=None, or_filters=None,
         if k not in valid:
             frappe.throw(_("Invalid filter field: {0}").format(k))
         clean_filters[k] = v
+    # Company-level access: only the user's companies (asking for another is refused).
+    if doctype in companies.COMPANY_FIELD:
+        asked = clean_filters.get(companies.COMPANY_FIELD[doctype])
+        cos = companies.scope(asked if isinstance(asked, str) else None)
+        clean_filters = companies.add_filter(clean_filters, doctype, cos)
 
     orf = None
     if or_filters:
@@ -1619,9 +2122,16 @@ def list_doctype(doctype, filters=None, fields=None, or_filters=None,
 
 @frappe.whitelist()
 @jwt_required
-@role_required(*MANAGER_ROLES)
-def get_filter_options(doctype, field):
-    """Distinct values for a Link/Data field — used by filter dropdowns."""
+@capability_required(roles.VIEW_COMMAND_CENTER)
+def get_filter_options(doctype, field, value_field="name"):
+    """Values for a filter dropdown.
+
+    options: the distinct values of `field` (kept for older callers).
+    pairs: [{value, label}], where value is `value_field` (default: the
+    record's name, which is what Link fields store) and label is `field`.
+    A dropdown shows the label and filters by the value; list columns use
+    the same pairs to show names instead of IDs.
+    """
     _manager_guard()
     if doctype not in LISTABLE_DOCTYPES:
         frappe.throw(_("Doctype not allowed"), frappe.PermissionError)
@@ -1630,7 +2140,14 @@ def get_filter_options(doctype, field):
     if not df or df.fieldtype not in ("Link", "Select", "Data"):
         frappe.throw(_("Field not filterable"))
     if df.fieldtype == "Select":
-        return {"success_key": 1, "options": [o for o in (df.options or "").split("\n") if o]}
-    values = frappe.get_all(doctype, filters={field: ["is", "set"]},
-                            pluck=field, distinct=True, limit_page_length=200)
-    return {"success_key": 1, "options": sorted(set(values))}
+        opts = [o for o in (df.options or "").split("\n") if o]
+        return {"success_key": 1, "options": opts, "pairs": [{"value": o, "label": o} for o in opts]}
+    if value_field != "name" and not meta.get_field(value_field):
+        frappe.throw(_("Field not filterable"))
+    filters = {field: ["is", "set"]}
+    if doctype in companies.COMPANY_FIELD:
+        filters = companies.add_filter(filters, doctype, companies.scope())
+    rows = frappe.get_all(doctype, filters=filters, fields=[f"{value_field} as value", f"{field} as label"],
+                          order_by=f"{field} asc", limit_page_length=500)
+    pairs = [{"value": r.value, "label": r.label} for r in rows]
+    return {"success_key": 1, "options": sorted({r.label for r in rows}), "pairs": pairs}

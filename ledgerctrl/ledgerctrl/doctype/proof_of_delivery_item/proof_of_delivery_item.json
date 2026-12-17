@@ -1,0 +1,78 @@
+{
+ "actions": [],
+ "creation": "2026-12-10 14:03:34.997580",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "job_item",
+  "item_code",
+  "item_name",
+  "uom",
+  "qty",
+  "delivered_qty",
+  "undelivered_qty"
+ ],
+ "fields": [
+  {
+   "fieldname": "job_item",
+   "fieldtype": "Data",
+   "label": "Delivery Job Item Row",
+   "read_only": 1
+  },
+  {
+   "fieldname": "item_code",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Item",
+   "options": "Item",
+   "read_only": 1
+  },
+  {
+   "fieldname": "item_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Item Name",
+   "read_only": 1
+  },
+  {
+   "fieldname": "uom",
+   "fieldtype": "Link",
+   "label": "UOM",
+   "options": "UOM",
+   "read_only": 1
+  },
+  {
+   "fieldname": "qty",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Ordered Qty",
+   "read_only": 1
+  },
+  {
+   "fieldname": "delivered_qty",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Delivered Qty",
+   "read_only": 1
+  },
+  {
+   "fieldname": "undelivered_qty",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Undelivered Qty",
+   "read_only": 1
+  }
+ ],
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-10 14:03:34.997580",
+ "modified_by": "Administrator",
+ "module": "Ledgerctrl",
+ "name": "Proof of Delivery Item",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

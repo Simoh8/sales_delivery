@@ -10,6 +10,10 @@ import Fleet from './pages/Fleet'
 import RiderPerformance from './pages/RiderPerformance'
 import ReportsPage from './pages/Reports'
 import GenericList from './pages/GenericList'
+import RunDetail from './pages/RunDetail'
+import RunEditor from './pages/RunEditor'
+import Settings from './pages/Settings'
+import Equipment from './pages/Equipment'
 import Login from './pages/Login'
 
 function RequireAuth({ children }) {
@@ -29,6 +33,9 @@ export default function App() {
       <Route path="/deliveries" element={<L><GenericList configKey="deliveries" /></L>} />
       <Route path="/dispatch" element={<L><Dispatch /></L>} />
       <Route path="/batches" element={<L><GenericList configKey="batches" /></L>} />
+      <Route path="/batches/new" element={<L><RunEditor /></L>} />
+      <Route path="/batches/:name/edit" element={<L><RunEditor /></L>} />
+      <Route path="/batches/:name" element={<L><RunDetail /></L>} />
       <Route path="/trips" element={<L><GenericList configKey="trips" /></L>} />
       <Route path="/attempts" element={<L><GenericList configKey="attempts" /></L>} />
       <Route path="/exceptions" element={<L><GenericList configKey="exceptions" /></L>} />
@@ -37,6 +44,7 @@ export default function App() {
       <Route path="/rider-performance" element={<L><RiderPerformance /></L>} />
       <Route path="/earnings" element={<L><GenericList configKey="earnings" /></L>} />
       <Route path="/vehicles" element={<L><Fleet /></L>} />
+      <Route path="/equipment" element={<L><Equipment /></L>} />
       <Route path="/fleet-assignments" element={<L><GenericList configKey="assignments" /></L>} />
       <Route path="/inspections" element={<L><GenericList configKey="inspections" /></L>} />
       <Route path="/fuel" element={<L><GenericList configKey="fuel" /></L>} />
@@ -50,9 +58,9 @@ export default function App() {
       <Route path="/reports" element={<L><ReportsPage kind="delivery" /></L>} />
       <Route path="/rider-reports" element={<L><ReportsPage kind="rider" /></L>} />
       <Route path="/fleet-reports" element={<L><ReportsPage kind="fleet" /></L>} />
-      <Route path="/settings" element={<L><GenericList configKey="settings" /></L>} />
+      <Route path="/settings" element={<L><Settings /></L>} />
       <Route path="/slas" element={<L><GenericList configKey="slas" /></L>} />
-      <Route path="/configuration" element={<L><GenericList configKey="configuration" /></L>} />
+      <Route path="/configuration" element={<Navigate to="/settings" replace />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   )

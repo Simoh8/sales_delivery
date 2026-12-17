@@ -16,7 +16,19 @@
   "section_break_alerts",
   "maintenance_reminder_days",
   "document_expiry_alert_days",
-  "sla_breach_alert_hours"
+  "sla_breach_alert_hours",
+  "section_break_store",
+  "store_latitude",
+  "column_break_store",
+  "store_longitude",
+  "section_break_delivery_notes",
+  "auto_create_delivery_jobs",
+  "deliver_to_customer_by_default",
+  "column_break_delivery_notes",
+  "delivery_charge_item",
+  "default_delivery_fee",
+  "section_break_fleet",
+  "expiry_warning_days"
  ],
  "fields": [
   {
@@ -26,24 +38,28 @@
   },
   {
    "default": "1",
+   "description": "The rider must enter the 6-digit code the customer receives by SMS before completing a delivery. A dispatcher can allow completion without it for one arrival.",
    "fieldname": "require_otp",
    "fieldtype": "Check",
-   "label": "Require OTP Verification"
+   "label": "Require customer delivery code"
   },
   {
    "default": "1",
+   "description": "The rider must upload the customer's signature (PNG drawn on the phone) to complete a delivery.",
    "fieldname": "require_signature",
    "fieldtype": "Check",
    "label": "Require Customer Signature"
   },
   {
    "default": "1",
+   "description": "The rider must upload at least one photo (up to 3) to complete a delivery.",
    "fieldname": "require_photograph",
    "fieldtype": "Check",
    "label": "Require Delivery Photograph"
   },
   {
    "default": "1",
+   "description": "The recipient's name is always required on proof of delivery; this setting has no further effect.",
    "fieldname": "require_recipient_confirmation",
    "fieldtype": "Check",
    "label": "Require Recipient Confirmation"
@@ -93,32 +109,114 @@
    "fieldname": "sla_breach_alert_hours",
    "fieldtype": "Int",
    "label": "SLA Breach Alert (minutes before deadline)"
+  },
+  {
+   "fieldname": "section_break_store",
+   "fieldtype": "Section Break",
+   "label": "Store Location"
+  },
+  {
+   "description": "Maps centre here when there are no valid rider or delivery locations. Leave empty to use Nairobi.",
+   "fieldname": "store_latitude",
+   "fieldtype": "Float",
+   "label": "Store Latitude",
+   "precision": "6"
+  },
+  {
+   "fieldname": "column_break_store",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "store_longitude",
+   "fieldtype": "Float",
+   "label": "Store Longitude",
+   "precision": "6"
+  },
+  {
+   "fieldname": "section_break_delivery_notes",
+   "fieldtype": "Section Break",
+   "label": "Delivery Notes"
+  },
+  {
+   "default": "1",
+   "description": "Create a Delivery Job when a Delivery Note marked \"Deliver to customer\" is submitted.",
+   "fieldname": "auto_create_delivery_jobs",
+   "fieldtype": "Check",
+   "label": "Create delivery jobs automatically"
+  },
+  {
+   "default": "0",
+   "description": "New Delivery Notes start with \"Deliver to customer\" ticked. Otherwise the customer collects from the store.",
+   "fieldname": "deliver_to_customer_by_default",
+   "fieldtype": "Check",
+   "label": "Deliver to customer by default"
+  },
+  {
+   "fieldname": "column_break_delivery_notes",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "A non-stock service item added to the Delivery Note when \"Charge delivery fee\" is ticked.",
+   "fieldname": "delivery_charge_item",
+   "fieldtype": "Link",
+   "label": "Delivery charge item",
+   "options": "Item"
+  },
+  {
+   "fieldname": "default_delivery_fee",
+   "fieldtype": "Currency",
+   "label": "Default delivery fee"
+  },
+  {
+   "fieldname": "section_break_fleet",
+   "fieldtype": "Section Break",
+   "label": "Drivers and Vehicles"
+  },
+  {
+   "fieldname": "expiry_warning_days",
+   "fieldtype": "Int",
+   "label": "Expiry warning (days)",
+   "default": "30",
+   "non_negative": 1,
+   "description": "Show an amber badge when a driving licence, vehicle insurance or inspection expires within this many days."
   }
  ],
  "issingle": 1,
- "modified": "2026-01-01 00:00:00.000000",
+ "modified": "2026-12-12 09:00:00.000000",
  "modified_by": "Administrator",
  "module": "Ledgerctrl",
  "name": "Delivery Settings",
  "owner": "Administrator",
  "permissions": [
   {
-   "create": 1,
-   "email": 1,
-   "print": 1,
-   "read": 1,
    "role": "System Manager",
+   "read": 1,
+   "print": 1,
+   "email": 1,
    "share": 1,
    "write": 1
   },
   {
-   "create": 1,
-   "email": 1,
-   "print": 1,
+   "role": "Logistics Manager",
    "read": 1,
-   "role": "Delivery Manager",
+   "print": 1,
+   "email": 1,
    "share": 1,
    "write": 1
+  },
+  {
+   "role": "Dispatcher",
+   "read": 1,
+   "print": 1,
+   "email": 1,
+   "share": 0
+  },
+  {
+   "role": "Delivery Analyst",
+   "read": 1,
+   "print": 1,
+   "email": 1,
+   "share": 0
   }
  ],
  "sort_field": "creation",

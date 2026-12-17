@@ -37,11 +37,14 @@ class DeliveryAttempt(Document):
 
     def update_delivery_job_attempts(self):
         """Keep Delivery Job attempt counters in sync."""
-        count, first_attempt = frappe.db.get_value(
+        # Frappe 16 rejects SQL functions as strings ("count(name)"); query plainly.
+        count = frappe.db.count("Delivery Attempt", {"delivery_job": self.delivery_job})
+        first_attempt = frappe.db.get_value(
             "Delivery Attempt",
             {"delivery_job": self.delivery_job},
-            ["count(name)", "min(attempt_date)"],
-        ) or (0, None)
+            "attempt_date",
+            order_by="attempt_date asc",
+        )
         updates = {"number_of_attempts": count or 0}
         if first_attempt and not frappe.db.get_value(
             "Delivery Job", self.delivery_job, "first_attempt_date"

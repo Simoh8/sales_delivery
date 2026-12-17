@@ -188,49 +188,45 @@
  "owner": "Administrator",
  "permissions": [
   {
-   "create": 1,
-   "delete": 1,
-   "email": 1,
-   "export": 1,
-   "print": 1,
-   "read": 1,
-   "report": 1,
    "role": "System Manager",
-   "share": 1,
-   "write": 1
-  },
-  {
-   "email": 1,
-   "print": 1,
    "read": 1,
-   "role": "Delivery Rider",
-   "write": 1
-  },
-  {
-   "create": 1,
-   "email": 1,
+   "report": 1,
    "export": 1,
    "print": 1,
-   "read": 1,
-   "report": 1,
-   "role": "Delivery Manager",
+   "email": 1,
    "share": 1,
-   "write": 1
+   "write": 1,
+   "create": 1,
+   "delete": 1
   },
   {
+   "role": "Logistics Manager",
    "read": 1,
    "report": 1,
-   "role": "Delivery Supervisor"
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1,
+   "write": 1,
+   "create": 1
   },
   {
+   "role": "Dispatcher",
    "read": 1,
    "report": 1,
-   "role": "Delivery Dispatcher"
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 0
   },
   {
+   "role": "Delivery Analyst",
    "read": 1,
    "report": 1,
-   "role": "Delivery Analyst"
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 0
   }
  ],
  "sort_field": "shift_date",

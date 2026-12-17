@@ -26,7 +26,7 @@ def execute(filters=None):
     sql = """SELECT dj.vehicle,
        v.vehicle_type,
        COUNT(*) jobs,
-       SUM(dj.status='Completed') completed,
+       SUM(dj.status IN ('Delivered','Partially Delivered')) completed,
        ROUND(SUM(COALESCE(dj.actual_distance,0)),2) distance,
        (SELECT ROUND(SUM(total_cost),2) FROM `tabFuel Log` f WHERE f.vehicle=dj.vehicle AND f.fuel_date BETWEEN %(date_from)s AND %(date_to)s) fuel_cost,
        (SELECT ROUND(SUM(total_cost),2) FROM `tabVehicle Maintenance Record` m WHERE m.vehicle=dj.vehicle AND m.maintenance_date BETWEEN %(date_from)s AND %(date_to)s AND m.status!='Cancelled') maint_cost

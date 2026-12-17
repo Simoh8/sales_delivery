@@ -61,13 +61,13 @@ export function Modal({ open, onClose, title, children, width = 'max-w-3xl', foo
   )
 }
 
-export function KpiCard({ label, value, delta, hint, onClick, active }) {
+export function KpiCard({ label, value, delta, hint, onClick, active, tone }) {
   const DeltaIcon = delta == null ? Minus : delta > 0 ? ArrowUpRight : delta < 0 ? ArrowDownRight : Minus
   const deltaColor = delta == null ? 'text-slate-400' : delta > 0 ? 'text-emerald-600' : delta < 0 ? 'text-rose-600' : 'text-slate-400'
   return (
     <button
       onClick={onClick}
-      className={`group flex min-w-0 flex-col rounded-lg border bg-white px-3.5 py-3 text-left transition-shadow ${active ? 'border-sky-400 ring-1 ring-sky-200' : 'border-slate-200 hover:shadow-sm'} ${onClick ? 'cursor-pointer' : 'cursor-default'}`}
+      className={`group flex min-w-0 flex-col rounded-lg border px-3.5 py-3 text-left transition-shadow ${tone === 'warning' ? 'border-amber-300 bg-amber-50' : 'bg-white'} ${active ? 'border-sky-400 ring-1 ring-sky-200' : tone === 'warning' ? 'hover:shadow-sm' : 'border-slate-200 hover:shadow-sm'} ${onClick ? 'cursor-pointer' : 'cursor-default'}`}
     >
       <div className="truncate text-[11px] font-medium uppercase tracking-wide text-slate-500">{label}</div>
       <div className="mt-1 flex items-baseline gap-2">

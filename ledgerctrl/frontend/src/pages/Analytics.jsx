@@ -93,7 +93,7 @@ function Executive({ data }) {
               <YAxis tick={{ fontSize: 11 }} allowDecimals={false} />
               <Tooltip />
               <Legend wrapperStyle={{ fontSize: 11 }} />
-              <Area type="monotone" dataKey="completed" name="Completed" stroke="#10b981" fill="#10b981" fillOpacity={0.15} />
+              <Area type="monotone" dataKey="completed" name="Delivered" stroke="#10b981" fill="#10b981" fillOpacity={0.15} />
               <Area type="monotone" dataKey="failed" name="Failed" stroke="#f43f5e" fill="#f43f5e" fillOpacity={0.1} />
               <Area type="monotone" dataKey="total" name="Total" stroke="#0ea5e9" fill="#0ea5e9" fillOpacity={0.08} />
             </AreaChart>
@@ -260,7 +260,7 @@ function Geo({ data }) {
               <YAxis tick={{ fontSize: 11 }} allowDecimals={false} />
               <Tooltip />
               <Legend wrapperStyle={{ fontSize: 11 }} />
-              <Bar dataKey="completed" name="Completed" fill="#10b981" radius={[3, 3, 0, 0]} />
+              <Bar dataKey="completed" name="Delivered" fill="#10b981" radius={[3, 3, 0, 0]} />
               <Bar dataKey="failed" name="Failed" fill="#f43f5e" radius={[3, 3, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>

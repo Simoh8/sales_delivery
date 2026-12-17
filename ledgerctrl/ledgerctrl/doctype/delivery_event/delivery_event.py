@@ -2,6 +2,7 @@ import frappe
 from frappe.model.document import Document
 from datetime import datetime
 from frappe import _
+from frappe.utils import now_datetime
 
 
 class DeliveryEvent(Document):
@@ -22,7 +23,7 @@ class DeliveryEvent(Document):
     def set_timestamp_if_missing(self):
         """Set timestamp to current time if not provided."""
         if not self.timestamp:
-            self.timestamp = datetime.utcnow()
+            self.timestamp = now_datetime()
 
     @staticmethod
     def log_event(delivery_job, event_type, notes=None, old_status=None, new_status=None,
@@ -39,7 +40,7 @@ class DeliveryEvent(Document):
             "longitude": longitude,
             "created_by": created_by or frappe.session.user,
             "created_via": created_via,
-            "timestamp": datetime.utcnow()
+            "timestamp": now_datetime()
         })
         event_doc.insert()
         return event_doc
@@ -109,7 +110,7 @@ class DeliveryEvent(Document):
         """Delete delivery events older than specified days."""
         from datetime import timedelta
 
-        cutoff_date = datetime.utcnow() - timedelta(days=days_to_keep)
+        cutoff_date = now_datetime() - timedelta(days=days_to_keep)
 
         frappe.db.delete("Delivery Event", {
             "timestamp": ["<", cutoff_date]

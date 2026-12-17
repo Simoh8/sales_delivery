@@ -10,8 +10,13 @@
   "customer",
   "customer_name",
   "customer_address",
+  "address_display",
   "customer_contact",
   "delivery_note",
+  "dn_cancelled",
+  "dn_cancelled_at",
+  "dn_cancel_acknowledged_by",
+  "dn_cancel_acknowledged_at",
   "delivery_trip",
   "column_break_basic",
   "driver",
@@ -46,6 +51,9 @@
   "started_delivery_at",
   "completed_at",
   "cancelled_at",
+  "failed_at",
+  "returned_at",
+  "failure_reason",
   "column_break_actual",
   "actual_distance",
   "actual_duration",
@@ -62,6 +70,9 @@
   "cod_collected",
   "sla_status",
   "proof_of_delivery",
+  "return_status",
+  "items_returned_at",
+  "items_returned_by",
   "section_break_items",
   "items",
   "section_break_payment",
@@ -79,11 +90,11 @@
  ],
  "fields": [
   {
+   "default": "DJ-.YYYY.-",
    "fieldname": "naming_series",
    "fieldtype": "Select",
    "label": "Naming Series",
-   "options": "DJ-.YYYY.-",
-   "default": "DJ-.YYYY.-"
+   "options": "DJ-.YYYY.-"
   },
   {
    "fieldname": "section_break_basic",
@@ -219,7 +230,8 @@
    "fieldname": "company",
    "fieldtype": "Link",
    "label": "Company",
-   "options": "Company"
+   "options": "Company",
+   "reqd": 1
   },
   {
    "fieldname": "section_break_status",
@@ -227,11 +239,15 @@
    "label": "Status"
   },
   {
-   "default": "Pending",
+   "default": "Pending Dispatch",
+   "description": "Changed only through the delivery lifecycle (DeliveryJob.transition).",
    "fieldname": "status",
    "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
    "label": "Status",
-   "options": "Pending\nDispatched\nAccepted\nEn Route\nArrived\nIn Progress\nCompleted\nCancelled\nFailed",
+   "options": "Pending Dispatch\nAssigned\nAccepted\nOut for Delivery\nArrived\nDelivered\nPartially Delivered\nFailed\nReturned\nCancelled",
+   "read_only": 1,
    "reqd": 1
   },
   {
@@ -279,22 +295,26 @@
   {
    "fieldname": "dispatched_at",
    "fieldtype": "Datetime",
-   "label": "Dispatched At"
+   "label": "Assigned At",
+   "read_only": 1
   },
   {
    "fieldname": "accepted_at",
    "fieldtype": "Datetime",
-   "label": "Accepted At"
+   "label": "Accepted At",
+   "read_only": 1
   },
   {
    "fieldname": "en_route_at",
    "fieldtype": "Datetime",
-   "label": "En Route At"
+   "label": "Out for Delivery At",
+   "read_only": 1
   },
   {
    "fieldname": "arrived_at",
    "fieldtype": "Datetime",
-   "label": "Arrived At"
+   "label": "Arrived At",
+   "read_only": 1
   },
   {
    "fieldname": "started_delivery_at",
@@ -304,12 +324,33 @@
   {
    "fieldname": "completed_at",
    "fieldtype": "Datetime",
-   "label": "Completed At"
+   "label": "Delivered At",
+   "read_only": 1
   },
   {
    "fieldname": "cancelled_at",
    "fieldtype": "Datetime",
-   "label": "Cancelled At"
+   "label": "Cancelled At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "failed_at",
+   "fieldtype": "Datetime",
+   "label": "Failed At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "returned_at",
+   "fieldtype": "Datetime",
+   "label": "Returned At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "failure_reason",
+   "fieldtype": "Select",
+   "label": "Failure Reason",
+   "options": "\nCustomer unavailable\nCustomer rejected delivery\nWrong address\nDamaged goods\nOther",
+   "read_only": 1
   },
   {
    "fieldname": "column_break_actual",
@@ -358,9 +399,10 @@
    "label": "Operations & Commercials"
   },
   {
+   "description": "The delivery fee charged on the Delivery Note (its delivery charge item row).",
    "fieldname": "customer_delivery_charge",
    "fieldtype": "Currency",
-   "label": "Customer Delivery Charge"
+   "label": "Delivery Fee"
   },
   {
    "fieldname": "actual_delivery_cost",
@@ -451,7 +493,7 @@
    "fieldname": "created_via",
    "fieldtype": "Select",
    "label": "Created Via",
-   "options": "Manual\nAPI\nMobile App"
+   "options": "Manual\nAPI\nMobile App\nDelivery Note"
   },
   {
    "fieldname": "idempotency_key",
@@ -478,6 +520,68 @@
    "fieldtype": "Datetime",
    "label": "Modified At",
    "read_only": 1
+  },
+  {
+   "description": "For Partially Delivered: Pending while the rider still holds the undelivered items, Returned once they're back at the store.",
+   "fieldname": "return_status",
+   "fieldtype": "Select",
+   "in_standard_filter": 1,
+   "label": "Undelivered Items Return",
+   "options": "\nPending\nReturned",
+   "read_only": 1
+  },
+  {
+   "depends_on": "return_status",
+   "fieldname": "items_returned_at",
+   "fieldtype": "Datetime",
+   "label": "Items Returned At",
+   "read_only": 1
+  },
+  {
+   "depends_on": "return_status",
+   "fieldname": "items_returned_by",
+   "fieldtype": "Link",
+   "label": "Items Returned Confirmed By",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "description": "Copied from the Delivery Note's shipping address when the job is created.",
+   "fieldname": "address_display",
+   "fieldtype": "Small Text",
+   "label": "Delivery Address",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "description": "The Delivery Note was cancelled after the rider left with the goods. Needs a dispatcher.",
+   "fieldname": "dn_cancelled",
+   "fieldtype": "Check",
+   "in_standard_filter": 1,
+   "label": "Delivery Note Cancelled",
+   "read_only": 1
+  },
+  {
+   "depends_on": "dn_cancelled",
+   "fieldname": "dn_cancelled_at",
+   "fieldtype": "Datetime",
+   "label": "Delivery Note Cancelled At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "dn_cancel_acknowledged_by",
+   "fieldtype": "Link",
+   "options": "User",
+   "label": "DN Cancellation Acknowledged By",
+   "read_only": 1,
+   "depends_on": "dn_cancelled"
+  },
+  {
+   "fieldname": "dn_cancel_acknowledged_at",
+   "fieldtype": "Datetime",
+   "label": "DN Cancellation Acknowledged At",
+   "read_only": 1,
+   "depends_on": "dn_cancelled"
   }
  ],
  "index_web_pages_for_search": 1,
@@ -503,7 +607,7 @@
    "link_fieldname": "delivery_job"
   },
   {
-   "link_doctype": "Delivery Stop",
+   "link_doctype": "Delivery Job Stop",
    "link_fieldname": "delivery_job"
   },
   {
@@ -511,7 +615,7 @@
    "link_fieldname": "delivery_job"
   }
  ],
- "modified": "2024-01-01 00:00:00.000000",
+ "modified": "2026-12-11 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Ledgerctrl",
  "name": "Delivery Job",
@@ -519,52 +623,47 @@
  "owner": "Administrator",
  "permissions": [
   {
-   "create": 1,
-   "delete": 1,
-   "email": 1,
-   "export": 1,
-   "print": 1,
-   "read": 1,
-   "report": 1,
    "role": "System Manager",
-   "share": 1,
-   "write": 1
-  },
-  {
-   "create": 1,
-   "email": 1,
-   "export": 1,
-   "print": 1,
    "read": 1,
    "report": 1,
-   "role": "Driver",
-   "share": 1,
-   "write": 1
-  },
-  {
-   "create": 1,
-   "delete": 1,
-   "email": 1,
    "export": 1,
    "print": 1,
-   "read": 1,
-   "report": 1,
-   "role": "Sales Person",
+   "email": 1,
    "share": 1,
-   "write": 1
+   "write": 1,
+   "create": 1,
+   "delete": 1
   },
   {
-   "role": "Delivery Rider",
+   "role": "Logistics Manager",
    "read": 1,
-   "write": 0,
-   "create": 0,
-   "delete": 0,
-   "email": 0,
-   "print": 0,
-   "report": 0,
-   "export": 0,
-   "share": 0,
-   "if_owner": 0
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1,
+   "write": 1,
+   "create": 1
+  },
+  {
+   "role": "Dispatcher",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1,
+   "write": 1,
+   "create": 1
+  },
+  {
+   "role": "Delivery Analyst",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 0
   }
  ],
  "sort_field": "creation",

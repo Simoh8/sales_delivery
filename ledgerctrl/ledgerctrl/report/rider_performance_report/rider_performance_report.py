@@ -25,10 +25,10 @@ def execute(filters=None):
     # Inject non-date filters as literal values (Link/Select validated server-side)
     sql = """SELECT dj.rider_profile rider,
        COUNT(*) assigned,
-       SUM(dj.status='Completed') completed,
+       SUM(dj.status IN ('Delivered','Partially Delivered')) completed,
        SUM(dj.status='Failed') failed,
-       ROUND(SUM(dj.status='Completed')/NULLIF(COUNT(*)-SUM(dj.status='Cancelled'),0)*100,2) success_rate,
-       ROUND(AVG(CASE WHEN dj.status='Completed' THEN dj.actual_duration END),1) avg_duration,
+       ROUND(SUM(dj.status IN ('Delivered','Partially Delivered'))/NULLIF(COUNT(*)-SUM(dj.status='Cancelled'),0)*100,2) success_rate,
+       ROUND(AVG(CASE WHEN dj.status IN ('Delivered','Partially Delivered') THEN dj.actual_duration END),1) avg_duration,
        ROUND(SUM(COALESCE(dj.actual_distance, dj.estimated_distance,0)),2) distance,
        SUM(dj.number_of_attempts>1) multi_attempt
 FROM `tabDelivery Job` dj

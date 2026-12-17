@@ -20,7 +20,6 @@ class TestDeliveryOperations(FrappeTestCase):
         data = {
             "customer": self.customer.name,
             "scheduled_date": nowdate(),
-            "status": "Pending",
         }
         data.update(kw)
         return frappe.get_doc({"doctype": "Delivery Job", **data}).insert(
@@ -56,7 +55,7 @@ class TestDeliveryOperations(FrappeTestCase):
 
         vehicle = frappe.get_doc(
             {
-                "doctype": "Vehicle",
+                "doctype": "Vehicle", "company": frappe.db.get_single_value("Global Defaults", "default_company") or frappe.db.get_value("Company", {}, "name"),
                 "license_plate": "TST" + uuid.uuid4().hex[:6].upper(),
                 "make": "Test",
                 "model": "Bike",

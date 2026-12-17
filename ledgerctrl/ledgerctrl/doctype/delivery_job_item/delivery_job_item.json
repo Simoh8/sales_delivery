@@ -7,6 +7,8 @@
   "item_code",
   "item_name",
   "qty",
+  "delivered_qty",
+  "undelivered_qty",
   "uom",
   "rate",
   "amount"
@@ -51,10 +53,26 @@
    "fieldtype": "Currency",
    "label": "Amount",
    "read_only": 1
+  },
+  {
+   "columns": 1,
+   "fieldname": "delivered_qty",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Delivered Qty",
+   "read_only": 1
+  },
+  {
+   "columns": 1,
+   "fieldname": "undelivered_qty",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Undelivered Qty",
+   "read_only": 1
   }
  ],
  "istable": 1,
- "modified": "2024-01-01 00:00:00.000000",
+ "modified": "2026-12-10 14:03:34.997580",
  "modified_by": "Administrator",
  "module": "Ledgerctrl",
  "name": "Delivery Job Item",

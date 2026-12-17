@@ -1,8 +1,47 @@
 // Column + filter configs for the generic module list pages.
 // All field names verified against the LedgerCtrl/ERPNext DocType schemas.
 
-import { slaColor } from '../lib/status'
+import {
+  slaColor, JOB_STATUSES, RUN_STATUSES, DELIVERED_JOB_STATUSES, JOB_STATUS_COLORS, RUN_STATUS_COLORS,
+  PENDING_DISPATCH, CANCELLED, ACTIVE_JOB_STATUSES, FAILED_RETURNED_STATUSES,
+} from '../lib/status'
+import { Link } from 'react-router-dom'
 import { Badge } from '../components/ui'
+import { useState } from 'react'
+import { services } from '../lib/services'
+import { useFilters } from '../context/FiltersContext'
+import { useAuth } from '../context/AuthContext'
+import { fmtDateTime } from '../lib/format'
+
+// "Acknowledge" on a job whose Delivery Note was cancelled mid-delivery
+// (Exceptions tab). Dispatchers, supervisors and managers only.
+function DnCancelCell({ r }) {
+  const { refresh } = useFilters()
+  const { can } = useAuth()
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState(null)
+  if (!r.dn_cancelled) return '—'
+  if (r.dn_cancel_acknowledged_at) {
+    return <span className="text-[11px] text-slate-500">Acknowledged by {r.dn_cancel_acknowledged_by} · {fmtDateTime(r.dn_cancel_acknowledged_at)}</span>
+  }
+  if (!can('dispatch')) {
+    return <span className="text-[11px] text-rose-600">Not acknowledged</span>
+  }
+  return (
+    <span className="flex items-center gap-1.5">
+      <button disabled={busy}
+        onClick={async e => {
+          e.stopPropagation()
+          setBusy(true); setErr(null)
+          try { await services.acknowledgeDnCancelled(r.name); refresh() } catch (x) { setErr(x.message) } finally { setBusy(false) }
+        }}
+        className="rounded bg-rose-600 px-2 py-0.5 text-[11px] font-medium text-white disabled:opacity-50">
+        {busy ? '…' : 'Acknowledge'}
+      </button>
+      {err && <span className="text-[10px] text-rose-600">{err}</span>}
+    </span>
+  )
+}
 
 const dt = (v) => v || '—'
 
@@ -10,47 +49,75 @@ export const PAGE_CONFIGS = {
   deliveries: {
     title: 'Delivery Jobs',
     doctype: 'Delivery Job',
-    fields: 'name,customer,customer_name,status,priority,rider_profile,vehicle,scheduled_date,scheduled_delivery_end,delivery_zone,sla_status,grand_total,number_of_attempts,delay_minutes,company,branch',
+    fields: 'name,customer,customer_name,status,priority,rider_profile,vehicle,scheduled_date,scheduled_delivery_end,delivery_zone,grand_total,number_of_attempts,delay_minutes,company,branch,delivery_note,dn_cancelled,delivery_batch',
     orderBy: 'scheduled_date desc, creation desc',
+    // Status groups from the lifecycle (lib/status.js mirrors lifecycle.py).
+    tabs: [
+      { key: 'pending', label: 'Pending dispatch', filters: { status: PENDING_DISPATCH, delivery_batch: ['is', 'not set'] }, orderBy: 'scheduled_date asc, creation asc' },
+      { key: 'draft_run', label: 'In a draft run', filters: { status: PENDING_DISPATCH, delivery_batch: ['is', 'set'] }, orderBy: 'delivery_batch asc, scheduled_date asc' },
+      { key: 'dispatched', label: 'Dispatched', filters: { status: ['in', ACTIVE_JOB_STATUSES] }, orderBy: 'dispatched_at desc, creation desc' },
+      { key: 'delivered', label: 'Delivered', filters: { status: ['in', DELIVERED_JOB_STATUSES] }, orderBy: 'completed_at desc, creation desc' },
+      { key: 'failed', label: 'Failed & returned', filters: { status: ['in', FAILED_RETURNED_STATUSES] }, orderBy: 'modified desc' },
+      { key: 'cancelled', label: 'Cancelled', filters: { status: CANCELLED }, orderBy: 'cancelled_at desc, creation desc' },
+      { key: 'all', label: 'All', filters: {}, orderBy: 'scheduled_date desc, creation desc' },
+    ],
+    // No ?tab=: Dispatched if it has any jobs, otherwise All.
+    defaultTab: { prefer: 'dispatched', fallback: 'all' },
     filters: [
-      { key: 'status', label: 'Status', options: ['Pending', 'Dispatched', 'Accepted', 'En Route', 'Arrived', 'In Progress', 'Completed', 'Failed', 'Cancelled'] },
       { key: 'priority', label: 'Priority', options: ['Low', 'Normal', 'High', 'Urgent'] },
       { key: 'delivery_zone', label: 'Zone', link: 'Delivery Zone', linkField: 'zone_name' },
     ],
     columns: [
       { key: 'name', label: 'Job', render: r => <span className="font-mono text-xs font-medium">{r.name}</span> },
       { key: 'customer_name', label: 'Customer', render: r => r.customer_name || r.customer },
-      { key: 'status', label: 'Status', render: r => <StatusBadge v={r.status} kind="job" /> },
+      { key: 'delivery_note', label: 'Delivery Note', render: r => r.delivery_note
+        ? <span className="font-mono text-[11px]">{r.delivery_note}</span> : '—' },
+      { key: 'status', label: 'Status', render: r => (
+        <span className="inline-flex items-center gap-1">
+          <StatusBadge v={r.status} kind="job" />
+          {r.dn_cancelled ? <span className="rounded border border-rose-200 bg-rose-50 px-1 text-[10px] font-medium text-rose-700">DN cancelled</span> : null}
+        </span>
+      ) },
       { key: 'priority', label: 'Priority' },
-      { key: 'rider_profile', label: 'Rider', render: r => r.rider_profile || '—' },
+      { key: 'delivery_batch', label: 'Run', render: r => r.delivery_batch
+        ? <Link to={`/batches/${encodeURIComponent(r.delivery_batch)}`} onClick={e => e.stopPropagation()}
+            className="font-mono text-[11px] text-sky-700 hover:underline">{r.delivery_batch}</Link>
+        : '—' },
+      { key: 'rider_profile', label: 'Rider', lookup: ['Rider Profile', 'rider_name'] },
       { key: 'vehicle', label: 'Vehicle' },
       { key: 'scheduled_date', label: 'Scheduled', render: r => fmtD(r.scheduled_date) },
-      { key: 'sla_status', label: 'SLA', render: r => <span className={slaColor(r.sla_status)}>{r.sla_status || '—'}</span> },
       { key: 'number_of_attempts', label: 'Attempts', className: 'text-right' },
       { key: 'grand_total', label: 'Total', render: r => money(r.grand_total), className: 'text-right' },
     ],
     onRow: 'delivery',
   },
   batches: {
-    title: 'Delivery Batches',
+    title: 'Delivery Runs',
     doctype: 'Delivery Batch',
     fields: 'name,batch_id,batch_date,assigned_rider,assigned_employee,assigned_vehicle,batch_status,total_jobs,completed_jobs,pending_jobs,failed_jobs,delivery_zone,company,branch,dispatch_time,completion_time',
     orderBy: 'batch_date desc, creation desc',
     filters: [
-      { key: 'batch_status', label: 'Status', options: ['Draft', 'Ready', 'Dispatched', 'In Progress', 'Completed', 'Cancelled'] },
+      { key: 'batch_status', label: 'Status', options: RUN_STATUSES },
       { key: 'assigned_rider', label: 'Rider', link: 'Rider Profile', linkField: 'rider_name' },
     ],
     columns: [
-      { key: 'batch_id', label: 'Batch', render: r => <span className="font-mono text-xs font-medium">{r.batch_id || r.name}</span> },
+      { key: 'batch_id', label: 'Run', render: r => <span className="font-mono text-xs font-medium">{r.batch_id || r.name}</span> },
       { key: 'batch_date', label: 'Date', render: r => fmtD(r.batch_date) },
-      { key: 'assigned_rider', label: 'Rider' },
+      { key: 'assigned_rider', label: 'Rider', lookup: ['Rider Profile', 'rider_name'] },
       { key: 'assigned_vehicle', label: 'Vehicle' },
-      { key: 'batch_status', label: 'Status', render: r => <StatusBadge v={r.batch_status} /> },
+      { key: 'batch_status', label: 'Status', render: r => <StatusBadge v={r.batch_status} kind="run" /> },
       { key: 'total_jobs', label: 'Jobs', className: 'text-right' },
       { key: 'completed_jobs', label: 'Done', className: 'text-right' },
       { key: 'failed_jobs', label: 'Failed', className: 'text-right' },
       { key: 'dispatch_time', label: 'Dispatched', render: r => fmtDT(r.dispatch_time) },
     ],
+    onRow: 'run',
+    intro: {
+      text: "Runs group several deliveries for one rider's trip. Single deliveries assigned from the Dispatch Board are under",
+      link: { to: '/deliveries?tab=dispatched', label: 'Delivery Jobs → Dispatched' },
+      after: '.',
+    },
+    newAction: { label: 'New run', to: '/batches/new', cap: 'dispatch' },
   },
   trips: {
     title: 'Delivery Trips',
@@ -90,14 +157,24 @@ export const PAGE_CONFIGS = {
   exceptions: {
     title: 'Delivery Exceptions',
     doctype: 'Delivery Job',
-    fields: 'name,customer_name,status,priority,rider_profile,vehicle,scheduled_date,delay_minutes,number_of_attempts,delivery_zone,sla_status',
-    filters: { status: 'Failed' },
+    fields: 'name,customer_name,status,priority,rider_profile,vehicle,scheduled_date,delay_minutes,number_of_attempts,delivery_zone,sla_status,delivery_note,dn_cancelled,dn_cancelled_at,dn_cancel_acknowledged_by,dn_cancel_acknowledged_at',
+    // Tabs (?tab=…): each sets the fixed filters.
+    tabs: [
+      { key: 'failed', label: 'Failed', filters: { status: 'Failed' } },
+      // Unacknowledged only; acknowledged ones keep their history in the next tab.
+      { key: 'dn_cancelled', label: 'Delivery Note cancelled', filters: { dn_cancelled: 1, dn_cancel_acknowledged_at: ['is', 'not set'] } },
+      { key: 'dn_cancelled_ack', label: 'DN cancelled – acknowledged', filters: { dn_cancelled: 1, dn_cancel_acknowledged_at: ['is', 'set'] } },
+    ],
     orderBy: 'modified desc',
     columns: [
       { key: 'name', label: 'Job', render: r => <span className="font-mono text-xs font-medium">{r.name}</span> },
       { key: 'customer_name', label: 'Customer' },
+      { key: 'status', label: 'Status', render: r => <StatusBadge v={r.status} kind="job" /> },
+      { key: 'delivery_note', label: 'Delivery Note', render: r => r.delivery_note
+        ? <span className="font-mono text-[11px]">{r.delivery_note}</span> : '—' },
+      { key: 'dn_cancel_acknowledged_at', label: 'DN cancelled', render: r => <DnCancelCell r={r} /> },
       { key: 'priority', label: 'Priority' },
-      { key: 'rider_profile', label: 'Rider' },
+      { key: 'rider_profile', label: 'Rider', lookup: ['Rider Profile', 'rider_name'] },
       { key: 'number_of_attempts', label: 'Attempts', className: 'text-right' },
       { key: 'delay_minutes', label: 'Delay', render: r => r.delay_minutes ? `${r.delay_minutes}m` : '—', className: 'text-right' },
       { key: 'delivery_zone', label: 'Zone' },
@@ -287,7 +364,7 @@ export const PAGE_CONFIGS = {
     fields: 'name,customer_name,status,scheduled_date,rider_profile,vehicle,customer_delivery_charge,actual_delivery_cost,delivery_revenue,cod_expected,cod_collected,grand_total,payment_status',
     orderBy: 'scheduled_date desc, creation desc',
     filters: [
-      { key: 'status', label: 'Status', options: ['Pending', 'Dispatched', 'Accepted', 'En Route', 'Arrived', 'In Progress', 'Completed', 'Failed', 'Cancelled'] },
+      { key: 'status', label: 'Status', options: JOB_STATUSES },
     ],
     columns: [
       { key: 'name', label: 'Job', render: r => <span className="font-mono text-xs font-medium">{r.name}</span> },
@@ -307,7 +384,7 @@ export const PAGE_CONFIGS = {
     fields: 'name,customer_name,status,scheduled_date,rider_profile,vehicle,customer_delivery_charge,actual_delivery_cost,delivery_revenue,grand_total,payment_status,delivery_zone',
     orderBy: 'scheduled_date desc, creation desc',
     filters: [
-      { key: 'status', label: 'Status', options: ['Completed', 'Failed', 'Cancelled', 'In Progress', 'Pending'] },
+      { key: 'status', label: 'Status', options: [...DELIVERED_JOB_STATUSES, 'Failed', 'Returned', 'Cancelled', 'Pending Dispatch'] },
     ],
     columns: [
       { key: 'name', label: 'Job', render: r => <span className="font-mono text-xs font-medium">{r.name}</span> },
@@ -338,18 +415,6 @@ export const PAGE_CONFIGS = {
       { key: 'active', label: 'Active', render: r => r.active ? <Badge className="border-emerald-200 bg-emerald-50 text-emerald-700">Active</Badge> : <Badge className="border-slate-200 bg-slate-50 text-slate-500">Inactive</Badge> },
     ],
   },
-  settings: {
-    title: 'Delivery Settings',
-    doctype: 'Delivery Settings',
-    fields: 'require_otp,require_signature,require_photograph,require_recipient_confirmation,allow_multiple_active_deliveries,allow_overlapping_shifts,allow_multiple_active_vehicle_assignments,maintenance_reminder_days,document_expiry_alert_days,sla_breach_alert_hours',
-    view: 'settings',
-  },
-  configuration: {
-    title: 'Delivery Configuration',
-    doctype: 'Delivery Settings',
-    fields: 'require_otp,require_signature,require_photograph,require_recipient_confirmation,allow_multiple_active_deliveries,allow_overlapping_shifts,allow_multiple_active_vehicle_assignments,maintenance_reminder_days,document_expiry_alert_days,sla_breach_alert_hours',
-    view: 'settings',
-  },
 }
 
 function fmtD(v) { return v ? String(v).slice(0, 10) : '—' }
@@ -372,13 +437,8 @@ function Margin({ value }) {
 function StatusBadge({ v, kind }) {
   if (!v) return <span className="text-slate-400">—</span>
   const map = {
-    job: {
-      Pending: 'border-slate-200 bg-slate-50 text-slate-600', Dispatched: 'border-sky-200 bg-sky-50 text-sky-700',
-      Accepted: 'border-indigo-200 bg-indigo-50 text-indigo-700', 'En Route': 'border-blue-200 bg-blue-50 text-blue-700',
-      Arrived: 'border-cyan-200 bg-cyan-50 text-cyan-700', 'In Progress': 'border-teal-200 bg-teal-50 text-teal-700',
-      Completed: 'border-emerald-200 bg-emerald-50 text-emerald-700', Failed: 'border-rose-200 bg-rose-50 text-rose-700',
-      Cancelled: 'border-slate-200 bg-slate-100 text-slate-500',
-    },
+    job: JOB_STATUS_COLORS,
+    run: RUN_STATUS_COLORS,
     attempt: {
       Successful: 'border-emerald-200 bg-emerald-50 text-emerald-700',
       Failed: 'border-rose-200 bg-rose-50 text-rose-700',

@@ -8,6 +8,7 @@
   "naming_series",
   "delivery_job",
   "delivery_attempt",
+  "delivery_note",
   "section_break_recipient",
   "customer",
   "recipient_name",
@@ -20,6 +21,13 @@
   "section_break_proof",
   "customer_signature",
   "delivery_photograph",
+  "photos",
+  "outcome",
+  "items",
+  "verification_method",
+  "delivery_otp",
+  "override_by",
+  "override_reason",
   "otp_verification_status",
   "otp_verified_at",
   "section_break_sync",
@@ -29,19 +37,19 @@
  ],
  "fields": [
   {
+   "default": "POD-.YYYY.-",
    "fieldname": "naming_series",
    "fieldtype": "Select",
    "label": "Naming Series",
-   "options": "POD-.YYYY.-",
-   "default": "POD-.YYYY.-"
+   "options": "POD-.YYYY.-"
   },
   {
    "fieldname": "delivery_job",
    "fieldtype": "Link",
+   "in_list_view": 1,
    "label": "Delivery Job",
    "options": "Delivery Job",
-   "reqd": 1,
-   "in_list_view": 1
+   "reqd": 1
   },
   {
    "fieldname": "delivery_attempt",
@@ -145,9 +153,71 @@
    "fieldname": "notes",
    "fieldtype": "Small Text",
    "label": "Notes"
+  },
+  {
+   "fieldname": "outcome",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Outcome",
+   "options": "Delivered\nPartially Delivered",
+   "read_only": 1
+  },
+  {
+   "fieldname": "verification_method",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Verification Method",
+   "options": "OTP\nDispatcher override\nNot required",
+   "read_only": 1
+  },
+  {
+   "fieldname": "delivery_otp",
+   "fieldtype": "Link",
+   "label": "Delivery Code Record",
+   "options": "Delivery OTP",
+   "read_only": 1
+  },
+  {
+   "depends_on": "eval:doc.verification_method=='Dispatcher override'",
+   "fieldname": "override_by",
+   "fieldtype": "Link",
+   "label": "Override By",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "depends_on": "eval:doc.verification_method=='Dispatcher override'",
+   "fieldname": "override_reason",
+   "fieldtype": "Small Text",
+   "label": "Override Reason",
+   "read_only": 1
+  },
+  {
+   "description": "Copied from the Delivery Job, so the Proof of Delivery shows in the Delivery Note's Connections.",
+   "fieldname": "delivery_note",
+   "fieldtype": "Link",
+   "label": "Delivery Note",
+   "options": "Delivery Note",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "photos",
+   "fieldtype": "Table",
+   "label": "Photos",
+   "options": "Proof of Delivery Photo",
+   "read_only": 1
+  },
+  {
+   "fieldname": "items",
+   "fieldtype": "Table",
+   "label": "Items",
+   "options": "Proof of Delivery Item",
+   "read_only": 1
   }
  ],
- "modified": "2026-01-01 00:00:00.000000",
+ "modified": "2026-12-10 14:03:34.997580",
  "modified_by": "Administrator",
  "module": "Ledgerctrl",
  "name": "Proof of Delivery",
@@ -155,44 +225,40 @@
  "owner": "Administrator",
  "permissions": [
   {
-   "create": 1,
-   "delete": 1,
-   "email": 1,
+   "role": "System Manager",
+   "read": 1,
+   "report": 1,
    "export": 1,
    "print": 1,
-   "read": 1,
-   "report": 1,
-   "role": "System Manager",
-   "share": 1,
-   "write": 1
-  },
-  {
-   "create": 1,
    "email": 1,
+   "share": 0
+  },
+  {
+   "role": "Logistics Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
    "print": 1,
-   "read": 1,
-   "role": "Delivery Rider",
-   "write": 1
+   "email": 1,
+   "share": 0
   },
   {
+   "role": "Dispatcher",
    "read": 1,
    "report": 1,
-   "role": "Delivery Dispatcher"
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 0
   },
   {
+   "role": "Delivery Analyst",
    "read": 1,
    "report": 1,
-   "role": "Delivery Manager"
-  },
-  {
-   "read": 1,
-   "report": 1,
-   "role": "Delivery Supervisor"
-  },
-  {
-   "read": 1,
-   "report": 1,
-   "role": "Delivery Analyst"
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 0
   }
  ],
  "sort_field": "delivery_timestamp",

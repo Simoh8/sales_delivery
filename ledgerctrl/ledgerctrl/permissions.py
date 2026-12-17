@@ -1,175 +1,53 @@
+"""Desk record access for ledgerctrl DocTypes (Feature M).
+
+What each role may do per DocType is in the DocType permissions (see
+SCOPE.md "Roles and access"). These hooks add the rules DocPerms can't:
+
+- Drivers never see ledgerctrl records in the desk. They use the rider app
+  (JWT), whose endpoints check ownership themselves. This also closes the
+  ERPNext Employee / Company user-permission quirk that let riders read jobs
+  with no driver.
+- Company-level access (companies.py): a user with User Permissions on
+  Company sees only those companies' records, including DocTypes that take
+  their company from a parent (Delivery Event -> Delivery Job, ...).
+"""
+
 import frappe
 
-RIDER_ROLE = "Delivery Rider"
-MANAGER_ROLES = {
-    "System Manager",
-    "Delivery Manager",
-    "Delivery Dispatcher",
-    "Delivery Supervisor",
-    "Fleet Manager",
-    "Fleet Supervisor",
-    "Delivery Analyst",
-}
+from ledgerctrl.ledgerctrl import companies, roles
 
 
-def _roles(user):
-    return set(frappe.get_roles(user))
+def _in_rider_api():
+    """The request came through a JWT endpoint (the rider app or the Command
+    Center): those check access themselves."""
+    return bool(getattr(frappe.local, "jwt_user_data", None))
 
 
-def _is_manager(user):
-    return bool(_roles(user) & MANAGER_ROLES)
-
-
-def _is_rider(user):
-    return RIDER_ROLE in _roles(user)
-
-
-def _rider_profile_for_user(user):
-    employee = frappe.db.get_value("Employee", {"user_id": user}, "name")
-    if not employee:
-        return None
-    return frappe.db.get_value("Rider Profile", {"employee": employee}, "name")
-
-
-def _jobs_for_rider(user):
-    rider = _rider_profile_for_user(user)
-    if not rider:
-        return []
-    employee = frappe.db.get_value("Rider Profile", rider, "employee")
-    jobs = set(
-        frappe.get_all("Delivery Job", filters={"rider_profile": rider}, pluck="name")
-    )
-    if employee:
-        jobs.update(
-            frappe.get_all("Delivery Job", filters={"driver": employee}, pluck="name")
-        )
-    return list(jobs)
-
-
-def _in_condition(doctype, field, values):
-    if not values:
+def query_conditions(user=None, doctype=None):
+    """permission_query_conditions for DOCTYPES."""
+    user = user or frappe.session.user
+    if roles.is_driver_only(user) and not _in_rider_api():
         return "1=0"
-    escaped = ",".join(frappe.db.escape(v) for v in values)
-    return "`tab{0}`.{1} IN ({2})".format(doctype, field, escaped)
+    if doctype in companies.COMPANY_FIELD:
+        return companies.sql_condition(doctype, f"`tab{doctype}`", companies.allowed_companies(user))
+    return ""
 
 
-def _rider_or_manager(user):
-    """Return rider name if user is a non-manager rider, else None."""
-    if _is_manager(user):
-        return None
-    if not _is_rider(user):
-        return None
-    return _rider_profile_for_user(user)
-
-
-def delivery_job_query_conditions(user):
-    if _is_manager(user):
-        return ""
-    if not _is_rider(user):
-        return ""
-    rider = _rider_profile_for_user(user)
-    if not rider:
-        return "1=0"
-    employee = frappe.db.get_value("Rider Profile", rider, "employee")
-    return (
-        "(`tabDelivery Job`.rider_profile = {0} OR `tabDelivery Job`.driver = {1})".format(
-            frappe.db.escape(rider), frappe.db.escape(employee or "")
-        )
-    )
-
-
-def _job_children_condition(user, doctype, field):
-    if _is_manager(user):
-        return ""
-    if not _is_rider(user):
-        return ""
-    jobs = _jobs_for_rider(user)
-    cond = _in_condition(doctype, field, jobs)
-    return cond
-
-
-def delivery_attempt_query_conditions(user):
-    return _job_children_condition(user, "Delivery Attempt", "delivery_job")
-
-
-def proof_of_delivery_query_conditions(user):
-    return _job_children_condition(user, "Proof of Delivery", "delivery_job")
-
-
-def delivery_stop_query_conditions(user):
-    if _is_manager(user):
-        return ""
-    if not _is_rider(user):
-        return ""
-    rider = _rider_profile_for_user(user)
-    jobs = _jobs_for_rider(user)
-    batches = (
-        frappe.get_all(
-            "Delivery Batch",
-            filters={"assigned_rider": rider},
-            pluck="name",
-        )
-        if rider
-        else []
-    )
-    conds = [
-        _in_condition("Delivery Stop", "delivery_job", jobs),
-        _in_condition("Delivery Stop", "delivery_batch", batches),
-    ]
-    conds = [c for c in conds if c != "1=0"]
-    return " OR ".join(conds) if conds else "1=0"
-
-
-def delivery_expense_query_conditions(user):
-    if _is_manager(user):
-        return ""
-    if not _is_rider(user):
-        return ""
-    rider = _rider_profile_for_user(user)
-    jobs = _jobs_for_rider(user)
-    conds = [_in_condition("Delivery Expense", "delivery_job", jobs)]
-    if rider:
-        conds.append("`tabDelivery Expense`.rider = {0}".format(frappe.db.escape(rider)))
-    conds = [c for c in conds if c != "1=0"]
-    return " OR ".join(conds) if conds else "1=0"
-
-
-def _rider_record_condition(user, table):
-    if _is_manager(user):
-        return ""
-    if not _is_rider(user):
-        return ""
-    rider = _rider_profile_for_user(user)
-    if not rider:
-        return "1=0"
-    return "`tab{0}`.rider = {1}".format(table, frappe.db.escape(rider))
-
-
-def rider_shift_query_conditions(user):
-    return _rider_record_condition(user, "Rider Shift")
-
-
-def rider_availability_query_conditions(user):
-    return _rider_record_condition(user, "Rider Availability")
-
-
-def rider_document_query_conditions(user):
-    return _rider_record_condition(user, "Rider Document")
-
-
-def fuel_log_query_conditions(user):
-    if _is_manager(user):
-        return ""
-    roles = _roles(user)
-    if roles & {"Fleet Manager", "Fleet Supervisor"}:
-        return ""
-    if not _is_rider(user):
-        return ""
-    rider = _rider_profile_for_user(user)
-    if not rider:
-        return "1=0"
-    return "`tabFuel Log`.rider = {0}".format(frappe.db.escape(rider))
-
-
-def vehicle_inspection_query_conditions(user):
-    return _rider_record_condition(user, "Vehicle Inspection")
+def has_permission(doc, ptype=None, user=None, debug=False):
+    """has_permission for DOCTYPES: False denies, True defers to DocPerms."""
+    user = user or frappe.session.user
+    if roles.is_driver_only(user) and not _in_rider_api():
+        return False
+    if _in_rider_api() and roles.is_driver_only(user):
+        return True
+    allowed = companies.allowed_companies(user)
+    if allowed is None or doc is None or isinstance(doc, str) or doc.doctype not in companies.COMPANY_FIELD:
+        return True
+    field = companies.COMPANY_FIELD[doc.doctype]
+    if "." in field:
+        link, parent = companies.PARENT[doc.doctype]
+        company = frappe.db.get_value(parent, doc.get(link), "company") if doc.get(link) else None
+    else:
+        company = doc.get(field)
+    # A new record without a company yet is checked again once it has one.
+    return not company or company in allowed

@@ -52,7 +52,7 @@ export default function Login() {
             Sign in
           </button>
           <p className="mt-4 text-center text-[11px] text-slate-400">
-            Requires a Frappe account with Delivery / Fleet manager roles.
+            Requires a Logistics Manager, Dispatcher or Analyst account.
           </p>
         </form>
       </div>

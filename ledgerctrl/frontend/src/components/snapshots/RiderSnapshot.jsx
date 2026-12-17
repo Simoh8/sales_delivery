@@ -7,12 +7,15 @@ import {
 } from 'lucide-react'
 import { Modal, Badge, Spinner, EmptyState, SectionTitle, Field, KpiCard } from '../ui'
 import { services } from '../../lib/services'
+import { isValidLatLng, applyDefaultView } from '../../lib/geo'
 import { useAuth } from '../../context/AuthContext'
 import { useNavigate } from 'react-router-dom'
+import PrivateImage from '../PrivateImage'
+import { ExpiryBadge, EditRider, useFleetOptions } from '../fleet'
 import {
   fmtDate, fmtDateTime, fmtRelative, fmtMoney, fmtNum, fmtDuration, initials, todayStr, daysAgo,
 } from '../../lib/format'
-import { jobStatusColor, availabilityColor, slaColor, priorityColor } from '../../lib/status'
+import { jobStatusColor, availabilityColor, availabilityLabel, slaColor, priorityColor } from '../../lib/status'
 
 const PERIODS = [
   { key: 'today', label: 'Today' },
@@ -29,7 +32,7 @@ function periodRange(key) {
 }
 
 export default function RiderSnapshot({ open, riderName, liveRider, onClose, onExpandMap }) {
-  const { hasRole } = useAuth()
+  const { can } = useAuth()
   const navigate = useNavigate()
   const [snap, setSnap] = useState(null)
   const [loading, setLoading] = useState(false)
@@ -42,8 +45,11 @@ export default function RiderSnapshot({ open, riderName, liveRider, onClose, onE
   const [timeline, setTimeline] = useState([])
   const [histStart, setHistStart] = useState(0)
   const [assignOpen, setAssignOpen] = useState(false)
+  const [editOpen, setEditOpen] = useState(false)
+  const [reloadKey, setReloadKey] = useState(0)
+  const fleetOpts = useFleetOptions()
 
-  const canManage = hasRole('Delivery Manager', 'Delivery Dispatcher', 'Delivery Supervisor', 'System Manager', 'Fleet Manager')
+  const canManage = can('dispatch')
 
   useEffect(() => {
     if (!open || !riderName) return
@@ -55,7 +61,7 @@ export default function RiderSnapshot({ open, riderName, liveRider, onClose, onE
       .finally(() => setLoading(false))
     services.riderTimeline(riderName, 60).then(r => setTimeline(r.timeline || [])).catch(() => {})
     services.riderHistory(riderName, 0, 15).then(r => setHistory({ data: r.data || [], total: r.total || 0 })).catch(() => {})
-  }, [open, riderName])
+  }, [open, riderName, reloadKey])
 
   const [frm, to] = periodRange(period)
   useEffect(() => {
@@ -87,19 +93,30 @@ export default function RiderSnapshot({ open, riderName, liveRider, onClose, onE
           {/* header */}
           <div className="border-b border-slate-200 bg-slate-50/60 px-5 py-4">
             <div className="flex items-start gap-4">
-              <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-slate-900 text-lg font-bold text-white">
-                {initials(rider.rider_name || rider.employee || '?')}
-              </div>
+              {snap.fleet?.photo ? (
+                <PrivateImage url={snap.fleet.photo} alt={rider.rider_name} className="h-14 w-14 shrink-0 rounded-full object-cover" />
+              ) : (
+                <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-slate-900 text-lg font-bold text-white">
+                  {initials(rider.rider_name || rider.employee || '?')}
+                </div>
+              )}
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="text-lg font-bold text-slate-900">{rider.rider_name || rider.employee}</h2>
-                  <Badge className={availabilityColor(live?.status || rider.employment_status)}>
-                    {live?.status || rider.employment_status}
+                  <Badge className={availabilityColor(live ? live.availability_status : rider.employment_status)}>
+                    {live ? availabilityLabel(live.availability_status) : rider.employment_status}
                   </Badge>
                   {live?.stale && <Badge className="border-orange-200 bg-orange-50 text-orange-600">Stale GPS</Badge>}
+                  {snap.fleet && snap.fleet.status !== 'Active' && <Badge className="border-rose-200 bg-rose-50 text-rose-700">{snap.fleet.status}</Badge>}
+                  <ExpiryBadge what="Licence" e={snap.fleet?.licence} />
                 </div>
                 <div className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-slate-500">
                   <span>ID: {rider.name}</span>
+                  {snap.fleet?.licence_number && <span>Licence: {snap.fleet.licence_number}{snap.fleet.licence_class ? ` (class ${snap.fleet.licence_class})` : ''}</span>}
+                  {snap.fleet?.national_id && <span>National ID: {snap.fleet.national_id}</span>}
+                  {snap.fleet?.equipment?.length > 0 && (
+                    <span className="text-slate-600">Equipment: {snap.fleet.equipment.map(e => e.asset_name + (e.condition !== 'Good' ? ` (${e.condition.toLowerCase()})` : '')).join(', ')}</span>
+                  )}
                   {rider.employee && <span>Employee: {rider.employee_name || rider.employee}</span>}
                   {rider.mobile_number && <span className="flex items-center gap-1"><Phone size={11} />{rider.mobile_number}</span>}
                   {snap.vehicle?.license_plate && (
@@ -113,6 +130,9 @@ export default function RiderSnapshot({ open, riderName, liveRider, onClose, onE
                 </div>
               </div>
               <div className="flex shrink-0 flex-wrap gap-1.5">
+                {snap.fleet?.can_edit && (
+                  <button onClick={() => setEditOpen(true)} className="rounded-md border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">Edit</button>
+                )}
                 {canManage && (
                   <button onClick={() => { setAssignOpen(true) }} className="rounded-md bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-slate-700">Assign delivery</button>
                 )}
@@ -169,13 +189,13 @@ function OverviewTab({ snap, live, onExpandMap }) {
         <div>
           <SectionTitle>Live status</SectionTitle>
           <div className="grid grid-cols-2 gap-3 rounded-lg border border-slate-200 bg-white p-4 sm:grid-cols-3">
-            <Field label="Status"><Badge className={availabilityColor(st)}>{st}</Badge></Field>
+            <Field label="Status"><Badge className={availabilityColor(st)}>{availabilityLabel(st)}</Badge></Field>
             <Field label="Location">
               {live2?.latitude != null ? (
                 <span className="flex items-center gap-1 text-xs"><MapPin size={11} className="text-sky-500" />{fmtNum(live2.latitude, 5)}, {fmtNum(live2.longitude, 5)}</span>
               ) : 'No location'}
             </Field>
-            <Field label="Last update">{fmtRelative(live2?.last_updated)}{live2?.stale ? ' (stale)' : ''}</Field>
+            <Field label="Last seen">{fmtRelative(live2?.last_seen || live2?.last_updated)}{live2?.stale ? ' (stale)' : ''}</Field>
             <Field label="Speed">{live2?.speed != null ? `${fmtNum(live2.speed, 1)} km/h` : '—'}</Field>
             <Field label="GPS accuracy">{live2?.accuracy != null ? `±${fmtNum(live2.accuracy, 0)} m` : '—'}</Field>
             <Field label="Current job">{snap.current_job ? <span className="font-mono text-xs">{snap.current_job.name}</span> : 'None'}</Field>
@@ -194,9 +214,9 @@ function OverviewTab({ snap, live, onExpandMap }) {
           <SectionTitle>Today</SectionTitle>
           <div className="grid grid-cols-4 gap-2">
             <MiniStat label="Assigned" value={snap.today.total} />
-            <MiniStat label="Completed" value={snap.today.completed} tone="emerald" />
+            <MiniStat label="Delivered" value={snap.today.completed} tone="emerald" />
             <MiniStat label="Failed" value={snap.today.failed} tone="rose" />
-            <MiniStat label="Pending" value={snap.today.pending} tone="sky" />
+            <MiniStat label="Active" value={snap.today.pending} tone="sky" />
           </div>
         </div>
 
@@ -295,20 +315,18 @@ function MiniMap({ snap }) {
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(map)
     mapRef.current = map
     const pts = []
-    if (snap.live?.latitude != null) {
+    if (isValidLatLng(snap.live?.latitude, snap.live?.longitude)) {
       L.marker([snap.live.latitude, snap.live.longitude], {
         icon: L.divIcon({ className: 'lc-marker', html: `<div style="width:16px;height:16px;border-radius:9999px;background:#3b82f6;border:3px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.4)"></div>`, iconSize: [16, 16], iconAnchor: [8, 8] }),
       }).addTo(map); pts.push([snap.live.latitude, snap.live.longitude])
     }
-    if (snap.current_job?.latitude != null) {
+    if (isValidLatLng(snap.current_job?.latitude, snap.current_job?.longitude)) {
       L.marker([snap.current_job.latitude, snap.current_job.longitude], {
         icon: L.divIcon({ className: 'lc-marker', html: `<div style="width:16px;height:16px;border-radius:9999px;background:#f43f5e;border:3px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.4)"></div>`, iconSize: [16, 16], iconAnchor: [8, 8] }),
       }).addTo(map); pts.push([snap.current_job.latitude, snap.current_job.longitude])
-      L.polyline(pts, { color: '#94a3b8', weight: 2, dashArray: '4 4' }).addTo(map)
+      if (pts.length > 1) L.polyline(pts, { color: '#94a3b8', weight: 2, dashArray: '4 4' }).addTo(map)
     }
-    if (pts.length === 1) map.setView(pts[0], 13)
-    else if (pts.length > 1) map.fitBounds(L.latLngBounds(pts).pad(0.3))
-    else map.setView([0, 20], 2)
+    applyDefaultView(map, pts, { pad: 0.3 })
     setTimeout(() => map.invalidateSize(), 50)
     return () => { map.remove(); mapRef.current = null }
   }, [snap])
@@ -348,7 +366,7 @@ function PerformanceTab({ perf, period, setPeriod }) {
         <>
           <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
             <KpiCard label="Total deliveries" value={d.total_assigned ?? 0} />
-            <KpiCard label="Completed" value={d.completed ?? 0} />
+            <KpiCard label="Delivered" value={d.completed ?? 0} />
             <KpiCard label="Failed" value={d.failed ?? 0} />
             <KpiCard label="Success rate" value={`${fmtNum(d.completion_rate, 1)}%`} />
             <KpiCard label="First-attempt success" value={`${fmtNum(d.first_attempt_success_rate, 1)}%`} />
@@ -501,7 +519,7 @@ function AssignDialog({ rider, riderName, onClose }) {
     services.availableRiders().then(r => setRiders(r.riders || [])).catch(() => setRiders([]))
     services.listDoctype({
       doctype: 'Delivery Job',
-      filters: { status: ['in', ['Pending', 'Dispatched']], rider_profile: ['is', 'not set'], driver: ['is', 'not set'] },
+      filters: { status: 'Pending Dispatch', rider_profile: ['is', 'not set'], driver: ['is', 'not set'] },
       fields: 'name,customer_name,status,priority,scheduled_date',
       orderBy: 'scheduled_date asc', limit: 100,
     }).then(r => setJobs(r.data || [])).catch(() => setJobs([]))
@@ -534,7 +552,7 @@ function AssignDialog({ rider, riderName, onClose }) {
         </div>
         {riders && (
           <div className="rounded-md bg-slate-50 p-2.5 text-xs text-slate-600">
-            Rider availability: <span className="font-medium">{riders.find(r => r.rider === rider)?.availability_status || '—'}</span>
+            Rider availability: <span className="font-medium">{riders.find(r => r.rider === rider) ? availabilityLabel(riders.find(r => r.rider === rider).availability_status) : '—'}</span>
             {riders.find(r => r.rider === rider)?.active_job_count > 0 && (
               <span className="text-amber-600"> · {riders.find(r => r.rider === rider).active_job_count} active job(s)</span>
             )}
@@ -548,6 +566,10 @@ function AssignDialog({ rider, riderName, onClose }) {
           </button>
         </div>
       </div>
+      {editOpen && (
+        <EditRider riderName={riderName} options={fleetOpts} onClose={() => setEditOpen(false)}
+          onDone={() => { setEditOpen(false); setReloadKey(k => k + 1) }} />
+      )}
     </Modal>
   )
 }

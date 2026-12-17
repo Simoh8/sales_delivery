@@ -148,10 +148,10 @@
    "label": "Notes"
   }
  ],
- "modified": "2026-01-01 00:00:00.000000",
+ "modified": "2026-11-26 13:35:10.000000",
  "modified_by": "Administrator",
  "module": "Ledgerctrl",
- "name": "Delivery Stop",
+ "name": "Delivery Job Stop",
  "naming_rule": "By Series",
  "owner": "Administrator",
  "permissions": [
@@ -170,31 +170,18 @@
   {
    "create": 1,
    "email": 1,
-   "print": 1,
-   "read": 1,
-   "role": "Delivery Rider",
-   "write": 1
-  },
-  {
-   "create": 1,
-   "email": 1,
    "export": 1,
    "print": 1,
    "read": 1,
    "report": 1,
-   "role": "Delivery Dispatcher",
+   "role": "Dispatcher",
    "share": 1,
    "write": 1
   },
   {
    "read": 1,
    "report": 1,
-   "role": "Delivery Manager"
-  },
-  {
-   "read": 1,
-   "report": 1,
-   "role": "Delivery Supervisor"
+   "role": "Logistics Manager"
   },
   {
    "read": 1,

@@ -2,6 +2,7 @@ import frappe
 from frappe.model.document import Document
 from datetime import datetime
 from frappe import _
+from frappe.utils import now_datetime
 
 
 class GPSLog(Document):
@@ -91,7 +92,7 @@ class GPSLog(Document):
         """Delete GPS logs older than specified days to manage storage."""
         from datetime import timedelta
 
-        cutoff_date = datetime.utcnow() - timedelta(days=days_to_keep)
+        cutoff_date = now_datetime() - timedelta(days=days_to_keep)
 
         frappe.db.delete("GPS Log", {
             "timestamp": ["<", cutoff_date]

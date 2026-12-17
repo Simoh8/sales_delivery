@@ -52,6 +52,19 @@ function isCsrfError(e) {
     (typeof e?.body?.exception === 'string' && e.body.exception.includes('CSRFTokenError'))
 }
 
+// The message frappe.throw() sent (first _server_messages entry), else the
+// exception text without its "frappe.exceptions.ValidationError: " prefix.
+function serverMessage(body) {
+  try {
+    const first = JSON.parse(body?._server_messages || '[]')[0]
+    const text = first && (JSON.parse(first).message || first)
+    if (text) return String(text).replace(/<[^>]+>/g, '')
+  } catch { /* fall through */ }
+  return typeof body?.exception === 'string'
+    ? body.exception.replace(/^[\w.]+(Error|Exception)[^:]*:\s*/, '')
+    : body?.exception
+}
+
 async function rawCall(method, params = {}, { auth = true, method: httpMethod = 'POST' } = {}) {
   const headers = { 'Content-Type': 'application/json' }
   if (httpMethod !== 'GET') {
@@ -74,7 +87,7 @@ async function rawCall(method, params = {}, { auth = true, method: httpMethod = 
   let body
   try { body = JSON.parse(text) } catch { body = { raw: text } }
   if (!res.ok) {
-    const msg = body?.exception || body?.message || body?.raw || `HTTP ${res.status}`
+    const msg = serverMessage(body) || body?.message || body?.raw || `HTTP ${res.status}`
     const err = new Error(typeof msg === 'string' ? msg : JSON.stringify(msg))
     err.status = res.status
     err.body = body
@@ -138,6 +151,7 @@ export async function callApi(method, params = {}, opts = {}) {
 export const M = {
   login: 'ledgerctrl.ledgerctrl.api.login_api.user_logn',
   sessionLogin: 'ledgerctrl.ledgerctrl.api.login_api.session_login',
+  sessionContext: 'ledgerctrl.ledgerctrl.api.command_center_api.get_session_context',
   logout: 'ledgerctrl.ledgerctrl.api.login_api.logout',
   commandCenter: 'ledgerctrl.ledgerctrl.api.command_center_api.get_command_center_summary',
   liveRiders: 'ledgerctrl.ledgerctrl.api.command_center_api.get_live_rider_locations',
@@ -155,6 +169,18 @@ export const M = {
   deliveryRoute: 'ledgerctrl.ledgerctrl.api.command_center_api.get_delivery_route',
   assignDelivery: 'ledgerctrl.ledgerctrl.api.command_center_api.assign_delivery',
   unassignDelivery: 'ledgerctrl.ledgerctrl.api.command_center_api.unassign_delivery',
+  reassignDelivery: 'ledgerctrl.ledgerctrl.api.command_center_api.reassign_delivery',
+  markItemsReturned: 'ledgerctrl.ledgerctrl.api.command_center_api.mark_items_returned',
+  setRiderAvailability: 'ledgerctrl.ledgerctrl.api.command_center_api.set_rider_availability',
+  mapDefaults: 'ledgerctrl.ledgerctrl.api.command_center_api.get_map_defaults',
+  dashboardMetrics: 'ledgerctrl.ledgerctrl.api.command_center_api.get_dashboard_metrics',
+  allowWithoutCode: 'ledgerctrl.ledgerctrl.api.command_center_api.allow_completion_without_otp',
+  deliverySettings: 'ledgerctrl.ledgerctrl.api.command_center_api.get_delivery_settings',
+  updateDeliverySettings: 'ledgerctrl.ledgerctrl.api.command_center_api.update_delivery_settings',
+  cancelDelivery: 'ledgerctrl.ledgerctrl.api.command_center_api.cancel_delivery',
+  redispatchDelivery: 'ledgerctrl.ledgerctrl.api.command_center_api.redispatch_delivery',
+  markReturned: 'ledgerctrl.ledgerctrl.api.command_center_api.mark_returned',
+  acknowledgeDnCancelled: 'ledgerctrl.ledgerctrl.api.command_center_api.acknowledge_dn_cancelled',
   deliveryAnalytics: 'ledgerctrl.ledgerctrl.api.command_center_api.get_delivery_analytics',
   riderAnalytics: 'ledgerctrl.ledgerctrl.api.command_center_api.get_rider_analytics',
   fleetAnalytics: 'ledgerctrl.ledgerctrl.api.command_center_api.get_fleet_analytics',
@@ -162,4 +188,29 @@ export const M = {
   doctypeFields: 'ledgerctrl.ledgerctrl.api.command_center_api.get_doctype_fields',
   listDoctype: 'ledgerctrl.ledgerctrl.api.command_center_api.list_doctype',
   filterOptions: 'ledgerctrl.ledgerctrl.api.command_center_api.get_filter_options',
+  // Riders and vehicles (Feature G)
+  fleetOptions: 'ledgerctrl.ledgerctrl.api.fleet_api.get_fleet_form_options',
+  riderDetails: 'ledgerctrl.ledgerctrl.api.fleet_api.get_rider_details',
+  vehicleDetails: 'ledgerctrl.ledgerctrl.api.fleet_api.get_vehicle_details',
+  createRider: 'ledgerctrl.ledgerctrl.api.fleet_api.create_rider',
+  updateRider: 'ledgerctrl.ledgerctrl.api.fleet_api.update_rider',
+  createVehicle: 'ledgerctrl.ledgerctrl.api.fleet_api.create_vehicle',
+  updateVehicle: 'ledgerctrl.ledgerctrl.api.fleet_api.update_vehicle',
+  // Delivery equipment (Feature H)
+  getAsset: 'ledgerctrl.ledgerctrl.api.assets_api.get_asset',
+  assetOptions: 'ledgerctrl.ledgerctrl.api.assets_api.get_asset_options',
+  createAsset: 'ledgerctrl.ledgerctrl.api.assets_api.create_asset',
+  updateAsset: 'ledgerctrl.ledgerctrl.api.assets_api.update_asset',
+  assetAction: 'ledgerctrl.ledgerctrl.api.assets_api.asset_action',
+  // Delivery Runs (DocType: Delivery Batch)
+  getRun: 'ledgerctrl.ledgerctrl.api.runs_api.get_run',
+  previewRun: 'ledgerctrl.ledgerctrl.api.runs_api.preview_run',
+  runCandidates: 'ledgerctrl.ledgerctrl.api.runs_api.get_run_candidates',
+  openRuns: 'ledgerctrl.ledgerctrl.api.runs_api.get_open_runs',
+  runOptions: 'ledgerctrl.ledgerctrl.api.runs_api.get_run_options',
+  saveRun: 'ledgerctrl.ledgerctrl.api.runs_api.save_run',
+  dispatchRun: 'ledgerctrl.ledgerctrl.api.runs_api.dispatch_run',
+  addJobsToRun: 'ledgerctrl.ledgerctrl.api.runs_api.add_jobs_to_run',
+  removeJobFromRun: 'ledgerctrl.ledgerctrl.api.runs_api.remove_job_from_run',
+  cancelRun: 'ledgerctrl.ledgerctrl.api.runs_api.cancel_run',
 }

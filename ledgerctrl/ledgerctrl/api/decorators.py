@@ -147,7 +147,7 @@ def role_required(*required_roles):
     Usage:
         @frappe.whitelist()
         @jwt_required
-        @role_required("Driver", "Sales Person")
+        @role_required("Some Role")
         def my_restricted_endpoint():
             # ... your code
     """
@@ -172,6 +172,35 @@ def role_required(*required_roles):
                     "message": f"Insufficient permissions. Required roles: {', '.join(required_roles)}"
                 }
 
+            return f(*args, **kwargs)
+
+        return wrapper
+    return decorator
+
+
+def capability_required(capability):
+    """Require JWT authentication and a ledgerctrl capability (roles.py).
+
+    Unlike role_required, the user's roles are read live from the database,
+    not from the token's claims, so a role change applies at once.
+
+    Usage:
+        @frappe.whitelist()
+        @jwt_required
+        @capability_required(roles.VIEW_COMMAND_CENTER)
+        def my_endpoint(): ...
+    """
+    from ledgerctrl.ledgerctrl import roles
+
+    def decorator(f):
+        @wraps(f)
+        def wrapper(*args, **kwargs):
+            if not hasattr(frappe.local, "jwt_user_data"):
+                frappe.local.response.http_status_code = 401
+                return {"success_key": 0, "message": "Authentication required"}
+            if not roles.can(capability):
+                frappe.local.response.http_status_code = 403
+                return {"success_key": 0, "ok": False, "error": "forbidden", "message": str(roles.DENIED[capability])}
             return f(*args, **kwargs)
 
         return wrapper
