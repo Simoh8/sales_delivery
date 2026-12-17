@@ -300,6 +300,22 @@ The PRD's four roles, plus one optional reporting role. Every check goes through
 - **Inactive means:** its Delivery Notes still submit but create no Delivery Job (with a message); manual "Create Delivery Job" and any new Delivery Job are refused; no new runs; it's hidden from company filters and the Add rider / vehicle / asset forms. Jobs and runs already under way finish normally.
 - **Rider app:** `get_my_profile` returns the rider's `company`, `support_contact` and `support_phone` (contract section 3).
 
+## Reports (Feature N, PRD section 6)
+
+Six Script Reports (desk report view: filters, chart, Excel export), opened from the Command Center Reports page. Every report needs `view_reports`, shows only the user's companies (Feature M), and reads statuses from `lifecycle` (a test checks no report spells one out). Shared helpers: `ledgerctrl/ledgerctrl/reports.py`.
+
+| Report | One row per | Main columns |
+|---|---|---|
+| Daily Delivery Report | day | created, dispatched, delivered, partially delivered, failed, returned, cancelled (Delivery Event status changes and job timestamps), success rate, expected vs **"To collect on delivered jobs"** |
+| Driver Performance Report | rider | assigned, delivered, partial, failed attempts, rejected, success rate, avg assigned→delivered and arrived→delivered (min), delivery-code overrides, licence state |
+| Vehicle Utilisation Report | vehicle | runs, stops, standalone deliveries, days used, weight carried vs capacity (avg load %), distance (actual or est.), status |
+| Failed Delivery Report | failed attempt | rider, customer, reason, notes, time, what happened next (goods returned / re-dispatched / then delivered); summary and chart by reason |
+| Delivery Turnaround Report | job, or day / rider | Delivery Note → job → assigned → out → arrived → delivered (min); grouped: average and p90 per step, total p50 / p90 |
+| Asset Allocation Report | asset | holder (rider / vehicle), condition, status, held since, days held, handovers |
+
+- **"To collect on delivered jobs"** is the amount the customer was due to pay (`cod_expected`) on the jobs delivered that day: the expected amount, not cash received. Capturing the cash actually collected is post-MVP (BACKLOG).
+- Filters: date range (not on Asset Allocation), company, rider and vehicle where relevant; Turnaround has Group By; Asset Allocation has type and status.
+
 ## PRD terms
 
 | PRD term | LedgerCtrl term |

@@ -16,6 +16,7 @@ Known issues we've chosen not to fix yet.
 - **Run-level equipment:** equipment is assigned to a rider or a vehicle; it can't yet be assigned to a Delivery Run, or checked against what a run needs (Feature H shows the rider's and vehicle's equipment on the run page, read-only).
 - **Rider-reported equipment issues:** the rider app can only list its equipment; damage, loss and returns are recorded by the store in the Command Center.
 - **Company access for frozen modules:** fuel, maintenance and expense totals in Analytics, and the frozen DocTypes' Command Center lists, aren't limited to the user's companies (Feature M covers the MVP DocTypes). Scope them if the modules are unfrozen.
+- **Capture amount actually collected at delivery (POD + rider app)** — post-MVP financial reporting (PRD section 9). The Daily Delivery Report's "To collect on delivered jobs" is the expected amount, not cash received.
 - **Route optimisation for Delivery Runs** (post-MVP): stop order is set by hand; the run's distance is the jobs' estimates or a straight line.
 
 ## Frozen-area leaks on kept pages (later feature: remove frozen widgets)

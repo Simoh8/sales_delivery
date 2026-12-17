@@ -104,6 +104,11 @@ ATTEMPT_FAILED = "Failed"
 ATTEMPT_CUSTOMER_UNAVAILABLE = "Customer Unavailable"
 ATTEMPT_FAILED_STATUSES = (ATTEMPT_FAILED, ATTEMPT_CUSTOMER_UNAVAILABLE)
 
+# Assignment History.assignment_status set when the rider rejects a job.
+ASSIGNMENT_REJECTED = "Rejected"
+# Delivery Event.event_type for every lifecycle transition (old_status -> new_status).
+EVENT_STATUS_CHANGE = "Status Change"
+
 FAILURE_REASONS = [
     "Customer unavailable",
     "Customer rejected delivery",

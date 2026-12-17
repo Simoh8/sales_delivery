@@ -152,7 +152,7 @@ class DeliveryJob(Document):
         event = frappe.get_doc({
             "doctype": "Delivery Event",
             "delivery_job": self.name,
-            "event_type": "Status Change",
+            "event_type": lc.EVENT_STATUS_CHANGE,
             "timestamp": now,
             "created_by": frappe.session.user,
             "actor_role": actor_role,
@@ -265,7 +265,7 @@ class DeliveryJob(Document):
         if new_status == lc.ACCEPTED:
             updates = {"assignment_status": "Accepted", "accepted_at": now}
         elif new_status == lc.PENDING_DISPATCH and actor_role == lc.RIDER:
-            updates = {"assignment_status": "Rejected", "rejected_at": now, "reason_for_change": reason}
+            updates = {"assignment_status": lc.ASSIGNMENT_REJECTED, "rejected_at": now, "reason_for_change": reason}
         elif new_status in (lc.PENDING_DISPATCH, lc.CANCELLED):
             updates = {"assignment_status": "Unassigned", "unassigned_at": now,
                        "reason_for_change": reason or new_status}
