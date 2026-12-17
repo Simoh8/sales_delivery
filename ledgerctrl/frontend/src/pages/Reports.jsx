@@ -1,32 +1,9 @@
 import { FileText, ExternalLink } from 'lucide-react'
 import { EmptyState } from '../components/ui'
 
-// Catalog of the Query Reports shipped with LedgerCtrl. Reports execute in
-// ERPNext Desk (they require a desk session); this page surfaces them for
-// quick access and documents what each covers.
-const REPORTS = {
-  delivery: [
-    ['Delivery Job Register', 'Register of all delivery jobs with status, rider and timing.'],
-    ['Delivery Summary Report', 'Aggregated delivery counts and outcomes by period.'],
-    ['Delivery SLA Report', 'SLA compliance — met vs breached deliveries.'],
-    ['Delivery Attempt Report', 'All delivery attempts with outcomes and failure reasons.'],
-    ['Delivery Failure Analysis', 'Analysis of failed deliveries by reason, rider and zone.'],
-    ['Delivery Expense Report', 'Delivery expenses by type, rider and status.'],
-    ['Delivery Profitability Report', 'Revenue, cost and margin per delivery.'],
-    ['Delivery Zone Performance Report', 'Performance metrics grouped by delivery zone.'],
-  ],
-  rider: [
-    ['Rider Performance Report', 'Per-rider delivery counts, success rates and durations.'],
-    ['Rider Shift Report', 'Shift attendance, working hours and delivery stats.'],
-    ['Rider Attendance Productivity Report', 'Productivity vs attendance per rider.'],
-  ],
-  fleet: [
-    ['Fleet Utilization Report', 'Vehicle utilization, distance and delivery counts.'],
-    ['Fuel Consumption Report', 'Fuel quantity, cost and efficiency per vehicle.'],
-    ['Vehicle Maintenance Report', 'Maintenance records, costs and upcoming service.'],
-    ['Vehicle Operating Cost Report', 'Total operating cost per vehicle.'],
-  ],
-}
+// The 15 pre-MVP reports were removed (Feature N): they were Query Reports
+// with no query and failed with "Must specify a Query to run".
+const REPORTS = { delivery: [], rider: [], fleet: [] }
 
 export default function ReportsPage({ kind = 'delivery' }) {
   const items = REPORTS[kind] || []

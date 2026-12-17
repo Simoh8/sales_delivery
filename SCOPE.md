@@ -24,7 +24,7 @@ These stay installed with their data intact. They have no Command Center menu en
 
 - **DocTypes:** Delivery Job Stop, Delivery Zone, Rider Zone, Delivery SLA, Delivery Expense, Fuel Log, Vehicle Maintenance Record, Vehicle Inspection, Rider Document.
 - **Fields on kept DocTypes:** the cost, revenue and profitability fields stay in the schema, but no MVP screen relies on them. On Delivery Job these are `actual_delivery_cost`, `delivery_revenue`, `delivery_zone` and `sla_status`. (`customer_delivery_charge` is **no longer frozen**: it holds the Delivery Note's delivery fee, labelled "Delivery fee"; Feature F.)
-- **Reports and Command Center pages:** the cost, revenue, profitability, fuel, maintenance, zone and SLA reports, plus these pages: Delivery Trips, Rider Earnings, Vehicle Inspections, Fuel Management, Maintenance, Delivery Zones, Delivery Hubs, Delivery Expenses, Delivery Costs, Delivery Profitability, Delivery SLAs.
+- **Command Center pages:** Delivery Trips, Rider Earnings, Vehicle Inspections, Fuel Management, Maintenance, Delivery Zones, Delivery Hubs, Delivery Expenses, Delivery Costs, Delivery Profitability, Delivery SLAs. (The 15 pre-MVP reports, including the cost, revenue, profitability, fuel, maintenance, zone and SLA ones, were deleted in Feature N: they all failed, being Query Reports with no query.)
 - **Known leaks:** frozen widgets that still appear on kept pages are listed in `BACKLOG.md`.
 
 ### To build
@@ -370,4 +370,4 @@ Our code never writes a Delivery Note, apart from the delivery-fee item row the 
   - The rider stays On delivery (Busy) until the undelivered items are confirmed back, by the rider (`return_items`) or a dispatcher (`mark_items_returned`).
   - Who confirmed it and when are recorded.
 - **Delivery Note Connections** show Delivery Job and Proof of Delivery (`override_doctype_dashboards`). The Delivery Note itself is never changed.
-- **Staff read access:** Delivery Dispatcher, Supervisor, Manager and Analyst can read Delivery Jobs (read and report only), so they can open delivery photos and see the Connections.
+- **Staff read access:** Dispatchers, Logistics Managers and Analysts can read Delivery Jobs (read and report only), so they can open delivery photos and see the Connections.

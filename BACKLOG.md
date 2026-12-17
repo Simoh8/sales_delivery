@@ -35,8 +35,3 @@ These pages are still in the Command Center menu (see `SCOPE.md`) but show widge
 - **Delivery snapshot:** SLA badge and Zone (`components/snapshots/DeliverySnapshot.jsx:58`, `:64`); Stops section, built from the frozen Delivery Job Stop (`:210-220`).
 - **Rider snapshot:** Earnings tab and its data load (`components/snapshots/RiderSnapshot.jsx:64`, `:132`, `:144`); "no zone" text in the job list (`:212`).
 - **Vehicle snapshot:** fuel cost, fuel efficiency, maintenance cost, cost/delivery KPIs (`components/snapshots/VehicleSnapshot.jsx:60-64`); fuel type (`:75`); latest inspection panel (`:115-122`).
-- **Reports pages** (`pages/Reports.jsx`):
-  - Delivery Reports: Delivery SLA Report (`:11`), Delivery Expense Report (`:14`), Delivery Profitability Report (`:15`), Delivery Zone Performance Report (`:16`).
-  - Fleet Reports: Fuel Consumption Report (`:25`), Vehicle Maintenance Report (`:26`), Vehicle Operating Cost Report (`:27`).
-
-**All 15 ledgerctrl reports currently fail**, frozen or not, with "Must specify a Query to run". Each one is a `Query Report` with an empty `query`. Their JS filter definitions also have `fieldname` and `label` swapped.
