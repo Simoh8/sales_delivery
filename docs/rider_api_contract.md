@@ -202,13 +202,18 @@ JWT required. No parameters.
   "assigned_equipment": [
     {"asset": "SCAN-07", "asset_code": "SCAN-07", "asset_name": "Zebra scanner 7",
      "asset_type": "Delivery scanner", "serial_number": "ZB-99812", "condition": "Good",
-     "held_via": "rider", "vehicle": null, "assigned_since": "2026-12-12 08:10:00.000000"}]}}}
+     "held_via": "rider", "vehicle": null, "assigned_since": "2026-12-12 08:10:00.000000"}],
+  "company": "Example Ltd", "support_contact": "Dispatch desk", "support_phone": "+254700000999"}}}
 ```
 
 - `assigned_equipment`: the same rows as `get_my_equipment` (section 17), for
   the home screen.
+- `company`, `support_contact`, `support_phone`: the rider's company and who
+  to call about deliveries (the company's delivery contact and phone, set in
+  the Command Center under Settings → Companies). Each is `null` when not set;
+  hide the "Call dispatch" button then.
 
-- Driving licence fields are read-only in the app (a Delivery Manager keeps
+- Driving licence fields are read-only in the app (a Logistics Manager keeps
   them up to date in the Command Center).
 - `licence_state`:
   - `ok`;
@@ -220,6 +225,7 @@ JWT required. No parameters.
 - **A rider with an expired licence isn't given new deliveries**: the
   dispatcher can't assign them or put them on a run. Jobs the rider already has
   aren't affected. Show a warning when the state is `soon` or `expired`.
+
 **403**, when the user has no active Rider Profile:
 ```json
 {"message": {"ok": false, "error": "forbidden", "message": "No active Rider Profile found for this user"}}

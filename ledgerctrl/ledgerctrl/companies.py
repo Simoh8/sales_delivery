@@ -47,6 +47,10 @@ class CrossCompanyError(frappe.ValidationError):
     pass
 
 
+class InactiveCompanyError(frappe.ValidationError):
+    pass
+
+
 def allowed_companies(user=None):
     """None (every company) or the sorted list of companies the user may see."""
     user = user or frappe.session.user
@@ -54,6 +58,42 @@ def allowed_companies(user=None):
         return None
     rows = frappe.get_all("User Permission", filters={"user": user, "allow": "Company"}, pluck="for_value")
     return sorted(set(rows)) or None
+
+
+def settings_of(company):
+    """The company's Delivery Company Settings (a dict; defaults when none)."""
+    row = frappe.db.get_value(
+        "Delivery Company Settings", {"company": company},
+        ["name", "active", "default_warehouse", "delivery_contact_name", "delivery_phone"], as_dict=True,
+    ) if company else None
+    return row or frappe._dict(name=None, active=1, default_warehouse=None, delivery_contact_name=None,
+                               delivery_phone=None)
+
+
+def is_active(company):
+    """A company with no Delivery Company Settings counts as active."""
+    return bool(settings_of(company).active)
+
+
+def inactive_companies():
+    return frappe.get_all("Delivery Company Settings", filters={"active": 0}, pluck="company")
+
+
+def require_active(company, what=None):
+    if company and not is_active(company):
+        frappe.throw(_("Deliveries are switched off for {0}{1}").format(
+            company, f": {what}" if what else ""), InactiveCompanyError)
+
+
+def choices(user=None):
+    """Active companies the user may pick (company filters and forms)."""
+    filters = add_filter({}, "Company", scope(user=user))
+    inactive = inactive_companies()
+    if inactive:
+        filters["name"] = filters.get("name") or ["not in", inactive]
+        if filters["name"][0] == "in":
+            filters["name"] = ["in", [c for c in filters["name"][1] if c not in inactive]]
+    return frappe.get_all("Company", filters=filters, pluck="name", order_by="name asc")
 
 
 def is_restricted(user=None):

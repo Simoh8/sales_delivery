@@ -289,7 +289,15 @@ The PRD's four roles, plus one optional reporting role. Every check goes through
   | Rider Availability, Rider Shift | the Rider Profile |
 
 - **Cross-company refusals:** a rider or vehicle of another company can't take a job (`DeliveryJob._apply_assignment`, so every assign path), be put on a run (`DeliveryBatch.check_companies`; stops must match too), hold an asset (`assets._check_holder`), or be a rider's default vehicle.
+- **Global Delivery Settings** apply to every company: System Manager and logistics managers without a Company restriction edit them; a restricted logistics manager edits only their companies' Delivery Company Settings.
 - **Not scoped (frozen modules):** fuel, maintenance, expenses and Delivery Job Stops in Analytics, and the frozen DocTypes' Command Center lists (BACKLOG).
+
+### Company settings (PRD module 2)
+
+- **Delivery Company Settings** (one record per company, named after it; Command Center Settings → Companies): `active`, `default_warehouse` (must belong to the company; stored only until returns move stock), `delivery_contact_name`, `delivery_phone`. The logo (`company_logo`) and currency (`default_currency`) are ERPNext's Company fields, shown, not copied.
+- **A company with no record is active.**
+- **Inactive means:** its Delivery Notes still submit but create no Delivery Job (with a message); manual "Create Delivery Job" and any new Delivery Job are refused; no new runs; it's hidden from company filters and the Add rider / vehicle / asset forms. Jobs and runs already under way finish normally.
+- **Rider app:** `get_my_profile` returns the rider's `company`, `support_contact` and `support_phone` (contract section 3).
 
 ## PRD terms
 

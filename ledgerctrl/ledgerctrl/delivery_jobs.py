@@ -25,6 +25,8 @@ from ledgerctrl.ledgerctrl import lifecycle as lc
 CANCELLABLE = (lc.PENDING_DISPATCH, lc.ASSIGNED, lc.ACCEPTED)
 LOG_TITLE = "Delivery Job from Delivery Note"
 CANCEL_REASON = "Delivery Note cancelled"
+# Delivery Company Settings "Active" off (Feature M).
+INACTIVE_REASON = "deliveries are switched off for {0}"
 
 
 class AlreadyHasJob(frappe.ValidationError):
@@ -101,6 +103,10 @@ def skip_reason(dn, manual=False, treat_as_delivery=False):
         return _("return")
     if cint(dn.get("is_internal_customer")):
         return _("internal transfer")
+    from ledgerctrl.ledgerctrl import companies
+
+    if not companies.is_active(dn.get("company")):
+        return INACTIVE_REASON.format(dn.get("company"))
     if not (manual or treat_as_delivery or cint(dn.get("custom_deliver_to_customer"))):
         return _("customer collects (Deliver to customer not ticked)")
     return None
@@ -245,7 +251,14 @@ def create_job(dn):
 
 def on_submit(dn, method=None):
     """Create the job. Any failure is logged and shown, never blocks the submit."""
-    if not cint(_setting("auto_create_delivery_jobs")) or skip_reason(dn):
+    reason = skip_reason(dn)
+    if cint(_setting("auto_create_delivery_jobs")) and cint(dn.get("custom_deliver_to_customer")) \
+            and reason == INACTIVE_REASON.format(dn.get("company")):
+        # The Delivery Note still submits; the user is told why there's no job.
+        frappe.msgprint(_("No delivery job was created for {0}: deliveries are switched off for {1}.")
+                        .format(dn.name, dn.company), title=_("No delivery job"), indicator="orange")
+        return
+    if not cint(_setting("auto_create_delivery_jobs")) or reason:
         return
     savepoint = "ledgerctrl_dn_job"
     frappe.db.savepoint(savepoint)

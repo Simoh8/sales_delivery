@@ -12,6 +12,10 @@ ACTIVE_STATUSES = lc.ACTIVE_STATUSES
 
 class DeliveryJob(Document):
     def validate(self):
+        if self.is_new():
+            from ledgerctrl.ledgerctrl import companies
+
+            companies.require_active(self.company, _("no new delivery jobs"))
         self.guard_status()
 
     def before_save(self):

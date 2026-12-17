@@ -86,9 +86,8 @@ def _save_photo(rider, data_url):
 
 
 def _company_choices():
-    """Companies the user may register riders and vehicles in."""
-    return frappe.get_all("Company", filters=companies.add_filter({}, "Company", companies.scope()),
-                          pluck="name", order_by="name asc")
+    """Active companies the user may register riders and vehicles in."""
+    return companies.choices()
 
 
 def _default_company():

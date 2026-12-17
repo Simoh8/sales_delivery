@@ -84,7 +84,7 @@ def get_asset_options():
     """Choices for the equipment forms and filters."""
     cc._manager_guard()
     cos = companies.scope()
-    choices = frappe.get_all("Company", filters=companies.add_filter({}, "Company", cos), pluck="name")
+    choices = companies.choices()
     default = frappe.defaults.get_user_default("Company")
     meta = frappe.get_meta("Delivery Asset")
     opts = lambda f: [o for o in (meta.get_field(f).options or "").split("\n") if o]

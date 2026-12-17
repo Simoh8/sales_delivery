@@ -81,6 +81,14 @@ def _get_rider_profile():
     return RiderProfile.get_rider_for_user()
 
 
+def _support_contact(company):
+    from ledgerctrl.ledgerctrl import companies
+
+    s = companies.settings_of(company)
+    return {"company": company, "support_contact": s.delivery_contact_name or None,
+            "support_phone": s.delivery_phone or None}
+
+
 def _require_rider():
     rider = _get_rider_profile()
     if not rider:
@@ -120,6 +128,8 @@ def get_my_profile():
             "licence_days_left": licence["days"],
             # Same rows as get_my_equipment.
             "assigned_equipment": rider_app_equipment(rider),
+            # Who the rider calls about deliveries (Delivery Company Settings).
+            **_support_contact(profile.company),
         },
     }
 

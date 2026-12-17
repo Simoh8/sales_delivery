@@ -182,6 +182,7 @@ on_login = ["ledgerctrl.ledgerctrl.roles.block_driver_desk_login"]
 # (ledgerctrl/ledgerctrl/permissions.py; tests check this list is complete).
 _PERMISSION_DOCTYPES = (
     "Asset Handover", "Assignment History", "Delivery Asset", "Delivery Attempt", "Delivery Batch",
+    "Delivery Company Settings",
     "Delivery Event", "Delivery Expense", "Delivery Job", "Delivery Job Stop", "Delivery OTP", "Delivery SLA",
     "Delivery Zone", "Fleet Assignment", "Fuel Log", "GPS Log", "Proof of Delivery", "Rider Availability",
     "Rider Document", "Rider Profile", "Rider Shift", "Vehicle Inspection", "Vehicle Maintenance Record",

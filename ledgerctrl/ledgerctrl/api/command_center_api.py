@@ -83,8 +83,9 @@ def get_session_context():
         # Company-level access: the companies this user sees (all of them when
         # unrestricted); the Command Center's company filter offers only these.
         "company_restricted": companies.is_restricted(user),
-        "companies": frappe.get_all("Company", filters=companies.add_filter({}, "Company", companies.scope()),
-                                    fields=["name", "company_name", "default_currency"], order_by="name asc"),
+        "companies": frappe.get_all("Company", filters={"name": ["in", companies.choices(user) or [""]]},
+                                    fields=["name", "company_name", "default_currency", "company_logo"],
+                                    order_by="name asc"),
     }
 
 
@@ -751,7 +752,8 @@ def _settings_payload():
         "modified": str(doc.modified) if doc.modified else None,
         "modified_by": doc.modified_by,
         "modified_by_name": frappe.utils.get_fullname(doc.modified_by) if doc.modified_by else None,
-        "can_edit": roles.can(roles.EDIT_SETTINGS),
+        # Global settings affect every company: unrestricted editors only.
+        "can_edit": roles.can(roles.EDIT_SETTINGS) and not companies.is_restricted(),
     }
 
 
@@ -842,6 +844,11 @@ def update_delivery_settings(values):
     """
     _manager_guard()
     roles.require(roles.EDIT_SETTINGS)
+    if companies.is_restricted():
+        frappe.local.response.http_status_code = 403
+        frappe.throw(_("Delivery Settings apply to every company; only a System Manager or a logistics manager "
+                       "with access to all companies can change them. Edit your company's settings instead."),
+                     frappe.PermissionError)
     if isinstance(values, str):
         try:
             values = json.loads(values or "{}")
@@ -864,6 +871,68 @@ def update_delivery_settings(values):
 
 # Used when there's nothing valid to show and no store location is set.
 NAIROBI = {"lat": -1.2921, "lng": 36.8219, "zoom": 12}
+
+
+COMPANY_SETTINGS_FIELDS = ("active", "default_warehouse", "delivery_contact_name", "delivery_phone")
+
+
+def _company_settings_row(company):
+    s = companies.settings_of(company)
+    c = frappe.db.get_value("Company", company, ["company_name", "company_logo", "default_currency"], as_dict=True)
+    return {
+        "company": company, "company_name": c.company_name, "company_logo": c.company_logo or None,
+        "default_currency": c.default_currency, "active": 1 if s.active else 0,
+        "default_warehouse": s.default_warehouse, "delivery_contact_name": s.delivery_contact_name,
+        "delivery_phone": s.delivery_phone, "saved": bool(s.name),
+        "warehouses": frappe.get_all("Warehouse", filters={"company": company, "is_group": 0}, pluck="name",
+                                     order_by="name asc", limit_page_length=200),
+    }
+
+
+@frappe.whitelist()
+@jwt_required
+@capability_required(roles.VIEW_COMMAND_CENTER)
+def get_company_settings():
+    """Delivery Company Settings for each company the user can see (logo and
+    currency from ERPNext's Company). A company with no record is active."""
+    _manager_guard()
+    names = frappe.get_all("Company", filters=companies.add_filter({}, "Company", companies.scope()),
+                           pluck="name", order_by="name asc")
+    return {"success_key": 1, "can_edit": roles.can(roles.EDIT_SETTINGS),
+            "companies": [_company_settings_row(c) for c in names]}
+
+
+@frappe.whitelist()
+@jwt_required
+@capability_required(roles.VIEW_COMMAND_CENTER)
+def update_company_settings(company, values):
+    """Save one company's delivery settings (roles.EDIT_SETTINGS, and only
+    for a company the user can see). values: active, default_warehouse,
+    delivery_contact_name, delivery_phone; any other key refuses the save."""
+    _manager_guard()
+    roles.require(roles.EDIT_SETTINGS)
+    if not company or not frappe.db.exists("Company", company):
+        frappe.throw(_("Company {0} not found").format(company), frappe.DoesNotExistError)
+    companies.scope(company)
+    if isinstance(values, str):
+        try:
+            values = json.loads(values or "{}")
+        except ValueError:
+            frappe.throw(_("values must be a JSON object"))
+    if not isinstance(values, dict):
+        frappe.throw(_("values must be a JSON object"))
+    unknown = sorted(k for k in values if k not in COMPANY_SETTINGS_FIELDS)
+    if unknown:
+        frappe.throw(_("These settings can't be changed here: {0}. Nothing was saved.").format(", ".join(unknown)))
+    name = frappe.db.get_value("Delivery Company Settings", {"company": company})
+    doc = frappe.get_doc("Delivery Company Settings", name) if name else frappe.new_doc("Delivery Company Settings")
+    doc.company = company
+    for key, value in values.items():
+        doc.set(key, (1 if value in (1, True, "1", "true") else 0) if key == "active"
+                else ((value or "").strip() or None if isinstance(value, str) else value))
+    doc.save(ignore_permissions=True) if name else doc.insert(ignore_permissions=True)
+    frappe.db.commit()
+    return {"success_key": 1, "ok": True, "company": _company_settings_row(company)}
 
 
 @frappe.whitelist()

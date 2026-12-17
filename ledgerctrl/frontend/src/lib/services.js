@@ -103,6 +103,9 @@ export const services = {
   login: (usr, passwd) =>
     callApi(M.login, { usr, passwd, use_jwt: true, device_info: 'Fleet Command Center Web' }, { auth: false }),
   sessionContext: () => callApi(M.sessionContext),
+  companySettings: () => callApi(M.companySettings),
+  updateCompanySettings: (company, values) =>
+    callApi(M.updateCompanySettings, { company, values: JSON.stringify(values) }),
   sessionLogin: () =>
     callApi(M.sessionLogin, { device_info: 'Fleet Command Center Web' }, { auth: false }),
   logout: (refresh_token_str) =>

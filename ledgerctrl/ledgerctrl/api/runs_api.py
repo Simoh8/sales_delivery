@@ -243,6 +243,7 @@ def save_run(run=None, batch_date=None, rider=None, vehicle=None, jobs=None, not
                        or frappe.defaults.get_user_default("Company"))
         if not companies.can_access(doc.company):
             frappe.throw(_("You don't have access to company {0}").format(doc.company), companies.CompanyAccessError)
+        companies.require_active(doc.company, _("no new runs"))
         doc.dispatcher = frappe.session.user
     doc.batch_date = getdate(batch_date) if batch_date else (doc.batch_date or getdate(nowdate()))
     doc.assigned_rider = rider or None

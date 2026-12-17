@@ -1,6 +1,9 @@
-// Delivery Settings: the MVP settings, grouped. Logistics Managers and System
-// Managers can edit and save (command_center_api.update_delivery_settings);
-// everyone else sees them read-only. Frozen settings stay in desk only.
+// Delivery Settings: the MVP settings, grouped. Logistics Managers with access
+// to every company and System Managers can edit and save
+// (command_center_api.update_delivery_settings); everyone else sees them
+// read-only. Below them, each company's own settings (Delivery Company
+// Settings): active, warehouse, delivery contact. Frozen settings stay in desk.
+
 import { useEffect, useRef, useState } from 'react'
 import L from 'leaflet'
 import { services } from '../lib/services'
@@ -85,7 +88,8 @@ export default function Settings() {
         <div>
           <h2 className="text-sm font-semibold text-slate-900">Delivery Settings</h2>
           <p className="text-xs text-slate-400">
-            {edit ? 'Changes apply to new deliveries straight away.' : 'Read-only: only logistics managers can change these.'}
+            {edit ? 'Changes apply to new deliveries in every company straight away.'
+              : 'Read-only: these apply to every company. Only a logistics manager with access to all companies can change them.'}
           </p>
         </div>
         {edit && (
@@ -160,10 +164,97 @@ export default function Settings() {
         </Group>
       </div>
 
-      <div className="max-w-5xl px-4 pb-6 text-[11px] text-slate-400">
+      <div className="max-w-5xl px-4 pb-2 text-[11px] text-slate-400">
         Last changed by {data.modified_by_name || data.modified_by || '—'} · {fmtDateTime(data.modified)}
       </div>
+
+      <CompanySettings />
     </div>
+  )
+}
+
+const COMPANY_KEYS = ['active', 'default_warehouse', 'delivery_contact_name', 'delivery_phone']
+
+// One card per company the user can see (Delivery Company Settings).
+function CompanySettings() {
+  const [data, setData] = useState(null)
+  const [error, setError] = useState(null)
+  useEffect(() => { services.companySettings().then(setData).catch(setError) }, [])
+  if (error) return <div className="max-w-5xl px-4 pb-6"><ErrorState error={error} /></div>
+  if (!data) return null
+  return (
+    <div className="max-w-5xl space-y-3 px-4 pb-6">
+      <div>
+        <h2 className="text-sm font-semibold text-slate-900">Companies</h2>
+        <p className="text-xs text-slate-400">
+          An inactive company's Delivery Notes create no delivery jobs, it gets no new jobs or runs, and it is hidden
+          from company filters. Work already under way finishes normally. Logo and currency come from the Company in ERPNext.
+        </p>
+      </div>
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        {data.companies.map(c => <CompanyCard key={c.company} initial={c} canEdit={data.can_edit} />)}
+      </div>
+    </div>
+  )
+}
+
+function CompanyCard({ initial, canEdit }) {
+  const [row, setRow] = useState(initial)
+  const [form, setForm] = useState(initial)
+  const [saving, setSaving] = useState(false)
+  const [msg, setMsg] = useState(null)
+  const changed = COMPANY_KEYS.filter(k => (form[k] ?? '') !== (row[k] ?? ''))
+  const set = (k, v) => { setForm(f => ({ ...f, [k]: v })); setMsg(null) }
+  const save = async () => {
+    setSaving(true); setMsg(null)
+    try {
+      const res = await services.updateCompanySettings(row.company, Object.fromEntries(changed.map(k => [k, form[k]])))
+      setRow(res.company); setForm(res.company); setMsg({ ok: true, text: 'Saved.' })
+    } catch (e) { setMsg({ ok: false, text: e.message }) } finally { setSaving(false) }
+  }
+  const input = 'h-8 w-full rounded-md border border-slate-200 px-2 text-xs disabled:bg-slate-50'
+  return (
+    <section className="space-y-2 rounded-lg border border-slate-200 bg-white p-4">
+      <div className="flex items-center gap-3">
+        {row.company_logo && <img src={row.company_logo} alt="" className="h-8 w-8 rounded object-contain" />}
+        <div className="min-w-0">
+          <h3 className="truncate text-sm font-semibold text-slate-800">{row.company_name || row.company}</h3>
+          <p className="text-[11px] text-slate-400">Currency {row.default_currency || '—'}</p>
+        </div>
+        <span className={`ml-auto rounded-full px-2 py-0.5 text-[11px] font-medium ${row.active ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>
+          {row.active ? 'Active' : 'Inactive'}
+        </span>
+      </div>
+      <label className={`flex items-center gap-2 text-sm text-slate-800 ${canEdit ? 'cursor-pointer' : ''}`}>
+        <input type="checkbox" checked={!!form.active} disabled={!canEdit} onChange={e => set('active', e.target.checked ? 1 : 0)} />
+        Active (takes new deliveries)
+      </label>
+      <Labeled label="Default warehouse" hint="Where returned goods go back to (stored for now).">
+        <select value={form.default_warehouse || ''} disabled={!canEdit} onChange={e => set('default_warehouse', e.target.value || null)}
+          className={`${input} bg-white`}>
+          <option value="">None</option>
+          {row.warehouses.map(w => <option key={w} value={w}>{w}</option>)}
+        </select>
+      </Labeled>
+      <div className="grid grid-cols-2 gap-2">
+        <Labeled label="Delivery contact" hint="Shown to riders as who to call.">
+          <input value={form.delivery_contact_name || ''} disabled={!canEdit} onChange={e => set('delivery_contact_name', e.target.value)} className={input} />
+        </Labeled>
+        <Labeled label="Delivery phone">
+          <input value={form.delivery_phone || ''} disabled={!canEdit} onChange={e => set('delivery_phone', e.target.value)}
+            placeholder="+254…" className={input} />
+        </Labeled>
+      </div>
+      {canEdit && (
+        <div className="flex items-center justify-end gap-2">
+          {msg && <span className={`text-xs ${msg.ok ? 'text-emerald-700' : 'text-rose-700'}`}>{msg.text}</span>}
+          <button onClick={save} disabled={saving || !changed.length}
+            className="rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-40">
+            {saving ? 'Saving…' : 'Save'}
+          </button>
+        </div>
+      )}
+    </section>
   )
 }
 

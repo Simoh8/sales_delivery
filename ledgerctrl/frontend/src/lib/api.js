@@ -152,6 +152,8 @@ export const M = {
   login: 'ledgerctrl.ledgerctrl.api.login_api.user_logn',
   sessionLogin: 'ledgerctrl.ledgerctrl.api.login_api.session_login',
   sessionContext: 'ledgerctrl.ledgerctrl.api.command_center_api.get_session_context',
+  companySettings: 'ledgerctrl.ledgerctrl.api.command_center_api.get_company_settings',
+  updateCompanySettings: 'ledgerctrl.ledgerctrl.api.command_center_api.update_company_settings',
   logout: 'ledgerctrl.ledgerctrl.api.login_api.logout',
   commandCenter: 'ledgerctrl.ledgerctrl.api.command_center_api.get_command_center_summary',
   liveRiders: 'ledgerctrl.ledgerctrl.api.command_center_api.get_live_rider_locations',
