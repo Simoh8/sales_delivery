@@ -15,6 +15,7 @@ import RunEditor from './pages/RunEditor'
 import Settings from './pages/Settings'
 import Equipment from './pages/Equipment'
 import Login from './pages/Login'
+import { NoAccess } from './components/ui'
 
 function RequireAuth({ children }) {
   const { isAuthed } = useAuth()
@@ -22,26 +23,35 @@ function RequireAuth({ children }) {
   return children
 }
 
-const L = ({ children }) => <RequireAuth><Layout>{children}</Layout></RequireAuth>
+// Every page needs Command Center access; some need more (ledgerctrl/roles.py).
+function RequireCap({ cap, children }) {
+  const { can } = useAuth()
+  if (!can('view_command_center') || (cap && !can(cap))) return <NoAccess />
+  return children
+}
+
+const L = ({ cap, children }) => (
+  <RequireAuth><Layout><RequireCap cap={cap}>{children}</RequireCap></Layout></RequireAuth>
+)
 
 export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
       <Route path="/" element={<L><CommandCenter /></L>} />
-      <Route path="/analytics" element={<L><Analytics /></L>} />
+      <Route path="/analytics" element={<L cap="view_reports"><Analytics /></L>} />
       <Route path="/deliveries" element={<L><GenericList configKey="deliveries" /></L>} />
-      <Route path="/dispatch" element={<L><Dispatch /></L>} />
+      <Route path="/dispatch" element={<L cap="dispatch"><Dispatch /></L>} />
       <Route path="/batches" element={<L><GenericList configKey="batches" /></L>} />
-      <Route path="/batches/new" element={<L><RunEditor /></L>} />
-      <Route path="/batches/:name/edit" element={<L><RunEditor /></L>} />
+      <Route path="/batches/new" element={<L cap="dispatch"><RunEditor /></L>} />
+      <Route path="/batches/:name/edit" element={<L cap="dispatch"><RunEditor /></L>} />
       <Route path="/batches/:name" element={<L><RunDetail /></L>} />
       <Route path="/trips" element={<L><GenericList configKey="trips" /></L>} />
       <Route path="/attempts" element={<L><GenericList configKey="attempts" /></L>} />
       <Route path="/exceptions" element={<L><GenericList configKey="exceptions" /></L>} />
       <Route path="/riders" element={<L><Riders /></L>} />
       <Route path="/shifts" element={<L><GenericList configKey="shifts" /></L>} />
-      <Route path="/rider-performance" element={<L><RiderPerformance /></L>} />
+      <Route path="/rider-performance" element={<L cap="view_reports"><RiderPerformance /></L>} />
       <Route path="/earnings" element={<L><GenericList configKey="earnings" /></L>} />
       <Route path="/vehicles" element={<L><Fleet /></L>} />
       <Route path="/equipment" element={<L><Equipment /></L>} />
@@ -55,9 +65,9 @@ export default function App() {
       <Route path="/expenses" element={<L><GenericList configKey="expenses" /></L>} />
       <Route path="/costs" element={<L><GenericList configKey="costs" /></L>} />
       <Route path="/profitability" element={<L><GenericList configKey="profitability" /></L>} />
-      <Route path="/reports" element={<L><ReportsPage kind="delivery" /></L>} />
-      <Route path="/rider-reports" element={<L><ReportsPage kind="rider" /></L>} />
-      <Route path="/fleet-reports" element={<L><ReportsPage kind="fleet" /></L>} />
+      <Route path="/reports" element={<L cap="view_reports"><ReportsPage kind="delivery" /></L>} />
+      <Route path="/rider-reports" element={<L cap="view_reports"><ReportsPage kind="rider" /></L>} />
+      <Route path="/fleet-reports" element={<L cap="view_reports"><ReportsPage kind="fleet" /></L>} />
       <Route path="/settings" element={<L><Settings /></L>} />
       <Route path="/slas" element={<L><GenericList configKey="slas" /></L>} />
       <Route path="/configuration" element={<Navigate to="/settings" replace />} />

@@ -254,6 +254,7 @@ The PRD's four roles, plus one optional reporting role. Every check goes through
 
 - **Old roles (deprecated):** `Delivery Dispatcher`, `Delivery Supervisor`, `Delivery Rider` and `Fleet Supervisor` stay installed but grant nothing. `Delivery Manager` and `Fleet Manager` are ERPNext's own roles: they keep their ERPNext permissions but grant nothing in ledgerctrl. The patch `migrate_to_prd_roles` gave each holder the new role: Delivery Manager and Fleet Manager → Logistics Manager; Delivery Dispatcher, Delivery Supervisor and Fleet Supervisor → Dispatcher; Delivery Rider → Driver. New riders registered in the Command Center get `Driver`.
 - Endpoints check roles live (`capability_required`), not from the JWT claims, so a role change applies at once.
+- **Command Center:** menu items, pages and buttons show by capability (Analytics, Reports and Rider Performance need `view_reports`; the Dispatch Board and the run editor need `dispatch`). A page the user can't use, or a 403 from the server, shows "You don't have access to this page" instead of an error. The header shows the user's PRD role(s) and company ("All companies" when unrestricted), and the company filter offers only the user's active companies.
 
 **Desk permissions** (R read, W write, C create, D delete; SM System Manager, LM Logistics Manager, DSP Dispatcher, AN Analyst). Writes still go through the code's rules: job status only through `transition()`, asset state only through `change_asset`.
 

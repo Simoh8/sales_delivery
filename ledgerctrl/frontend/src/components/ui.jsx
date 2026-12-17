@@ -29,6 +29,7 @@ export function EmptyState({ title = 'No data', hint, icon }) {
 }
 
 export function ErrorState({ error, onRetry }) {
+  if (error?.status === 403) return <NoAccess message={error?.message} />
   return (
     <div className="flex flex-col items-center justify-center py-10 text-center">
       <div className="mb-2 text-sm font-medium text-rose-600">Failed to load data</div>
@@ -38,6 +39,18 @@ export function ErrorState({ error, onRetry }) {
           Retry
         </button>
       )}
+    </div>
+  )
+}
+
+// Shown instead of an error when the user's role doesn't allow a page or action.
+export function NoAccess({ message }) {
+  return (
+    <div className="flex flex-col items-center justify-center py-16 text-center">
+      <div className="mb-1 text-sm font-semibold text-slate-800">You don't have access to this page</div>
+      <div className="max-w-md text-xs text-slate-500">
+        {message && !/^HTTP \d+$/.test(message) ? message : 'Ask a logistics manager if you need it.'}
+      </div>
     </div>
   )
 }

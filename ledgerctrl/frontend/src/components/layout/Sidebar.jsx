@@ -6,8 +6,10 @@ import {
   PanelLeftClose, PanelLeftOpen, Boxes,
 } from 'lucide-react'
 import { useState } from 'react'
+import { useAuth } from '../../context/AuthContext'
 
-// Retail MVP navigation (see SCOPE.md). Out-of-scope pages are hidden from
+// Retail MVP navigation (see SCOPE.md). Items with `cap` show only to users
+// with that capability (ledgerctrl/roles.py); the rest need Command Center access. Out-of-scope pages are hidden from
 // the menu only. Their routes still exist in App.jsx: /trips, /earnings,
 // /inspections, /fuel, /maintenance, /zones, /hubs, /expenses, /costs,
 // /profitability and /slas. /configuration redirects to /settings.
@@ -16,7 +18,7 @@ const NAV = [
     label: 'OVERVIEW',
     items: [
       { to: '/', label: 'Command Center', icon: LayoutDashboard, end: true },
-      { to: '/analytics', label: 'Analytics', icon: BarChart3 },
+      { to: '/analytics', cap: 'view_reports', label: 'Analytics', icon: BarChart3 },
       { to: '/map', label: 'Live Map', icon: Map },
     ],
   },
@@ -24,7 +26,7 @@ const NAV = [
     label: 'DELIVERY OPERATIONS',
     items: [
       { to: '/deliveries', label: 'Delivery Jobs', icon: Package },
-      { to: '/dispatch', label: 'Dispatch Board', icon: KanbanSquare },
+      { to: '/dispatch', cap: 'dispatch', label: 'Dispatch Board', icon: KanbanSquare },
       { to: '/batches', label: 'Delivery Runs', icon: Layers },
       { to: '/attempts', label: 'Delivery Attempts', icon: ClipboardCheck },
       { to: '/exceptions', label: 'Delivery Exceptions', icon: TriangleAlert },
@@ -35,7 +37,7 @@ const NAV = [
     items: [
       { to: '/riders', label: 'Riders', icon: Bike },
       { to: '/shifts', label: 'Rider Shifts', icon: Clock },
-      { to: '/rider-performance', label: 'Rider Performance', icon: TrendingUp },
+      { to: '/rider-performance', cap: 'view_reports', label: 'Rider Performance', icon: TrendingUp },
     ],
   },
   {
@@ -49,9 +51,9 @@ const NAV = [
   {
     label: 'REPORTS',
     items: [
-      { to: '/reports', label: 'Delivery Reports', icon: FileText },
-      { to: '/rider-reports', label: 'Rider Reports', icon: UserCheck },
-      { to: '/fleet-reports', label: 'Fleet Reports', icon: Boxes },
+      { to: '/reports', cap: 'view_reports', label: 'Delivery Reports', icon: FileText },
+      { to: '/rider-reports', cap: 'view_reports', label: 'Rider Reports', icon: UserCheck },
+      { to: '/fleet-reports', cap: 'view_reports', label: 'Fleet Reports', icon: Boxes },
     ],
   },
   {
@@ -64,6 +66,10 @@ const NAV = [
 
 export default function Sidebar({ collapsed, onToggle }) {
   const [hovered, setHovered] = useState(null)
+  const { can } = useAuth()
+  const nav = can('view_command_center')
+    ? NAV.map(g => ({ ...g, items: g.items.filter(i => !i.cap || can(i.cap)) })).filter(g => g.items.length)
+    : []
   return (
     <aside
       className={`flex h-full flex-col border-r border-slate-200 bg-white transition-[width] duration-200 ${collapsed ? 'w-[60px]' : 'w-[228px]'}`}
@@ -83,7 +89,7 @@ export default function Sidebar({ collapsed, onToggle }) {
       </div>
 
       <nav className="flex-1 overflow-y-auto px-2 py-3">
-        {NAV.map(group => (
+        {nav.map(group => (
           <div key={group.label} className="mb-4">
             {!collapsed && (
               <div className="mb-1 px-2 text-[10px] font-semibold uppercase tracking-widest text-slate-400">

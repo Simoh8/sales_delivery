@@ -87,7 +87,8 @@ async function rawCall(method, params = {}, { auth = true, method: httpMethod = 
   let body
   try { body = JSON.parse(text) } catch { body = { raw: text } }
   if (!res.ok) {
-    const msg = serverMessage(body) || body?.message || body?.raw || `HTTP ${res.status}`
+    const inner = body?.message && typeof body.message === 'object' ? body.message.message : null
+    const msg = serverMessage(body) || inner || body?.message || body?.raw || `HTTP ${res.status}`
     const err = new Error(typeof msg === 'string' ? msg : JSON.stringify(msg))
     err.status = res.status
     err.body = body
