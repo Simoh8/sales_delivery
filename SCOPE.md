@@ -255,6 +255,22 @@ The PRD's four roles, plus one optional reporting role. Every check goes through
 - **Old roles (deprecated):** `Delivery Dispatcher`, `Delivery Supervisor`, `Delivery Rider` and `Fleet Supervisor` stay installed but grant nothing. `Delivery Manager` and `Fleet Manager` are ERPNext's own roles: they keep their ERPNext permissions but grant nothing in ledgerctrl. The patch `migrate_to_prd_roles` gave each holder the new role: Delivery Manager and Fleet Manager → Logistics Manager; Delivery Dispatcher, Delivery Supervisor and Fleet Supervisor → Dispatcher; Delivery Rider → Driver. New riders registered in the Command Center get `Driver`.
 - Endpoints check roles live (`capability_required`), not from the JWT claims, so a role change applies at once.
 
+**Desk permissions** (R read, W write, C create, D delete; SM System Manager, LM Logistics Manager, DSP Dispatcher, AN Analyst). Writes still go through the code's rules: job status only through `transition()`, asset state only through `change_asset`.
+
+| DocType | SM | LM | DSP | AN | Driver |
+|---|---|---|---|---|---|
+| Delivery Job | RWCD | RWC | RWC | R | – |
+| Delivery Batch (+ Delivery Batch Item) | RWCD | RWCD | RWC | R | – |
+| Rider Profile, Rider Shift, Delivery Asset | RWCD | RWC | R | R | – |
+| Rider Availability | RWCD | RW | RW | R | – |
+| Vehicle (ERPNext; Custom DocPerms) | ERPNext's | RWC | R | R | – |
+| Proof of Delivery, Delivery Attempt, Assignment History, GPS Log | R | R | R | R | – |
+| Delivery Event, Asset Handover (append-only) | R | R | R | R | – |
+| Delivery OTP (append-only) | R | R | – | – | – |
+| Delivery Settings | RW | RW | R | R | – |
+
+- **Drivers have no desk access.** The `Driver` role has no DocType permissions and no desk access, `permissions.py` hides every ledgerctrl record from driver-only users, and the `on_login` hook refuses their desk login (and the legacy API-key login). The rider app's JWT login (`user_logn` with `use_jwt`) still works and returns no desk session.
+
 ## PRD terms
 
 | PRD term | LedgerCtrl term |

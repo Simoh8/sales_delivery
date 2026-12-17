@@ -466,7 +466,7 @@ class TestDeliveryRuns(IntegrationTestCase):
         with self.assertRaises(frappe.PermissionError):
             save_run(jobs=[job], rider=self.rider_a)
         self.assertFalse(frappe.has_permission("Delivery Batch", "write", user=self.user_a))
-        self.assertTrue(frappe.has_permission("Delivery Batch", "read", user=self.user_a))
+        self.assertFalse(frappe.has_permission("Delivery Batch", "read", user=self.user_a), "drivers have no desk access")
 
     # --- rider endpoints -------------------------------------------------------------
 

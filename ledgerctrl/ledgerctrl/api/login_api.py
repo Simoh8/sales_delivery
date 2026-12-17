@@ -104,7 +104,10 @@ def user_logn(usr, passwd, use_jwt=False, device_info=None):
             }
         }
         if driver_only:
-            login_mngr.logout(user=user.name)
+            # End the desk session post_login created (not logout(): that logs
+            # in as Guest and replaces this response).
+            frappe.sessions.delete_session(frappe.session.sid, user=user.name, reason="Rider app login (JWT only)")
+            login_mngr.clear_cookies()
     else:
         # Legacy API key/secret approach
         api_secret = compose_api_key(frappe.session.user)

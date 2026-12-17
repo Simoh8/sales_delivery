@@ -169,26 +169,28 @@ after_install = "ledgerctrl.install.after_install"
 # Desk boot: ledgerctrl capabilities for desk forms.
 extend_bootinfo = ["ledgerctrl.ledgerctrl.roles.extend_bootinfo"]
 
+# Login
+# -----
+# Drivers sign in through the rider app (JWT) only: refuse desk logins.
+on_login = ["ledgerctrl.ledgerctrl.roles.block_driver_desk_login"]
+
 # Permissions
 # -----------
 # Permissions evaluated in scripted ways
 
+# One function for every ledgerctrl DocType with permissions
+# (ledgerctrl/ledgerctrl/permissions.py; tests check this list is complete).
+_PERMISSION_DOCTYPES = (
+    "Asset Handover", "Assignment History", "Delivery Asset", "Delivery Attempt", "Delivery Batch",
+    "Delivery Event", "Delivery Expense", "Delivery Job", "Delivery Job Stop", "Delivery OTP", "Delivery SLA",
+    "Delivery Zone", "Fleet Assignment", "Fuel Log", "GPS Log", "Proof of Delivery", "Rider Availability",
+    "Rider Document", "Rider Profile", "Rider Shift", "Vehicle Inspection", "Vehicle Maintenance Record",
+)
+
 permission_query_conditions = {
-    "Delivery Job": "ledgerctrl.ledgerctrl.permissions.delivery_job_query_conditions",
-    "Delivery Attempt": "ledgerctrl.ledgerctrl.permissions.delivery_attempt_query_conditions",
-    "Proof of Delivery": "ledgerctrl.ledgerctrl.permissions.proof_of_delivery_query_conditions",
-    "Delivery Job Stop": "ledgerctrl.ledgerctrl.permissions.delivery_job_stop_query_conditions",
-    "Delivery Expense": "ledgerctrl.ledgerctrl.permissions.delivery_expense_query_conditions",
-    "Rider Shift": "ledgerctrl.ledgerctrl.permissions.rider_shift_query_conditions",
-    "Rider Availability": "ledgerctrl.ledgerctrl.permissions.rider_availability_query_conditions",
-    "Rider Document": "ledgerctrl.ledgerctrl.permissions.rider_document_query_conditions",
-    "Fuel Log": "ledgerctrl.ledgerctrl.permissions.fuel_log_query_conditions",
-    "Vehicle Inspection": "ledgerctrl.ledgerctrl.permissions.vehicle_inspection_query_conditions",
+    dt: "ledgerctrl.ledgerctrl.permissions.query_conditions" for dt in _PERMISSION_DOCTYPES
 }
-#
-# has_permission = {
-# 	"Event": "frappe.desk.doctype.event.event.has_permission",
-# }
+has_permission = {dt: "ledgerctrl.ledgerctrl.permissions.has_permission" for dt in _PERMISSION_DOCTYPES}
 
 # DocType Class
 # ---------------

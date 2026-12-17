@@ -9,6 +9,7 @@ def after_install():
     create_vehicle_run_fields()
     create_fleet_registration_fields()
     create_roles()
+    create_vehicle_permissions()
 
 
 def create_delivery_note_otp_fields():
@@ -192,3 +193,23 @@ def create_roles():
             )
         elif frappe.db.get_value("Role", role, "desk_access") != desk:
             frappe.db.set_value("Role", role, "desk_access", desk)
+
+
+def create_vehicle_permissions():
+    """Vehicle (ERPNext) desk permissions for the PRD roles, as Custom DocPerms
+    (Feature M): Logistics Manager read/write/create, Dispatcher and Analyst
+    read. Safe to run again."""
+    from frappe.permissions import add_permission, update_permission_property
+
+    from ledgerctrl.ledgerctrl import roles
+
+    rules = {
+        roles.LOGISTICS_MANAGER: ("read", "write", "create", "report", "export"),
+        roles.DISPATCHER: ("read", "report"),
+        roles.ANALYST: ("read", "report", "export"),
+    }
+    for role, ptypes in rules.items():
+        if not frappe.db.exists("Custom DocPerm", {"parent": "Vehicle", "role": role, "permlevel": 0, "if_owner": 0}):
+            add_permission("Vehicle", role, 0, "read")
+        for ptype in ptypes:
+            update_permission_property("Vehicle", role, 0, ptype, 1, validate=False)

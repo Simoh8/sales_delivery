@@ -189,22 +189,34 @@
  "owner": "Administrator",
  "permissions": [
   {
-   "create": 1,
-   "email": 1,
-   "print": 1,
-   "read": 1,
    "role": "System Manager",
+   "read": 1,
+   "print": 1,
+   "email": 1,
    "share": 1,
    "write": 1
   },
   {
-   "create": 1,
-   "email": 1,
-   "print": 1,
-   "read": 1,
    "role": "Logistics Manager",
+   "read": 1,
+   "print": 1,
+   "email": 1,
    "share": 1,
    "write": 1
+  },
+  {
+   "role": "Dispatcher",
+   "read": 1,
+   "print": 1,
+   "email": 1,
+   "share": 0
+  },
+  {
+   "role": "Delivery Analyst",
+   "read": 1,
+   "print": 1,
+   "email": 1,
+   "share": 0
   }
  ],
  "sort_field": "creation",

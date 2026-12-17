@@ -165,14 +165,22 @@
  "owner": "Administrator",
  "permissions": [
   {
+   "role": "System Manager",
    "read": 1,
    "report": 1,
-   "role": "System Manager"
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 0
   },
   {
+   "role": "Logistics Manager",
    "read": 1,
    "report": 1,
-   "role": "Logistics Manager"
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 0
   }
  ],
  "sort_field": "creation",
